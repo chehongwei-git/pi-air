@@ -757,7 +757,25 @@ export class Desktop {
       if (current()) this.messageEdit!.loading = false;
     }
   }
-  /** 分支与发送分阶段记录；已建分支的重试绝不再次 fork，未知结果禁止盲重发。 */
+  async cancelMessageEdit(): Promise<void> {
+    const edit = this.messageEdit;
+    if (!edit || edit.busy) return;
+    if (!edit.prepared && !edit.uncertain) {
+      this.messageEdit = null;
+      return;
+    }
+    // 已移动会话树时，取消编辑后必须展示实际活动分支。
+    edit.busy = true;
+    try {
+      await this.refreshCommandSession(false);
+      this.messageEdit = null;
+    } catch (cause) {
+      edit.error = errorMessage(cause);
+    } finally {
+      edit.busy = false;
+    }
+  }
+  /** 在原会话定位重发位置；明确拒绝后沿用已准备的位置，未知结果禁止盲重发。 */
   async resendMessage(): Promise<void> {
     const edit = this.messageEdit;
     if (!edit || edit.busy || edit.loading || edit.uncertain) return;
@@ -778,7 +796,7 @@ export class Desktop {
     try {
       if (this.connection !== 'ready')
         throw new Error('请先重新连接 Pi，再发送。');
-      if (this.snapshot.sessionFile !== (edit.branch ?? edit.session))
+      if (!edit.session || this.snapshot.sessionFile !== edit.session)
         throw new Error('会话已切换，请取消后重新编辑。');
       const { text, parts, images, files, fileStart } = composePrompt(
         edit.draft,
@@ -788,15 +806,13 @@ export class Desktop {
       if (text.trimStart().startsWith('/'))
         throw new Error('编辑重发不执行斜杠命令，请使用底部输入框。');
       await this.applyPendingSelection();
-      const model = this.snapshot.model;
-      const thinking = this.snapshot.thinkingLevel;
       if (
         images.length &&
         this.snapshot.model?.input &&
         !this.snapshot.model.input.includes('image')
       )
         throw new Error('当前模型不支持图片输入，请切换模型。');
-      if (!edit.branch) {
+      if (!edit.prepared) {
         const tree = await this.action<{
           nodes: { id: string; parentId: string | null; label: string }[];
           leafId: string | null;
@@ -808,34 +824,13 @@ export class Desktop {
           tree.leafId,
         );
         mutating = true;
-        const result = await this.action<{ cancelled?: boolean }>({
-          type: 'fork',
-          entryId,
-        });
-        if (result.cancelled) {
-          mutating = false;
-          throw new Error('编辑重发已被 Pi 扩展取消。');
-        }
-        await this.syncState();
-        edit.branch = this.snapshot.sessionFile;
-        if (!edit.branch || edit.branch === edit.session)
-          throw new Error('无法确认新分支，请检查会话状态。');
-        mutating = false;
-        this.navigation?.changed();
-      }
-      // fork 重建 Pi 运行时可能恢复历史模型；本次主动发送沿用界面确认的选择。
-      if (
-        model &&
-        (this.snapshot.model?.id !== model.id ||
-          this.snapshot.model?.provider !== model.provider ||
-          this.snapshot.thinkingLevel !== thinking)
-      ) {
         await this.action({
-          type: 'set_model',
-          provider: model.provider,
-          model: model.id,
-          thinking,
+          type: 'navigate_tree',
+          entryId,
+          summarize: false,
+          beforeUser: true,
         });
+        edit.prepared = true;
       }
       mutating = true;
       await this.action({

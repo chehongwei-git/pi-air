@@ -9,7 +9,7 @@ export interface MessageEdit {
   busy: boolean;
   error: string;
   session?: string;
-  branch?: string;
+  prepared?: boolean;
   uncertain?: boolean;
 }
 export async function restoreMessageDraft(

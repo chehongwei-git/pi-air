@@ -400,7 +400,12 @@ export type Action =
   | { type: 'compact'; instructions?: string }
   | { type: 'export'; path?: string }
   | { type: 'fork'; entryId: string }
-  | { type: 'navigate_tree'; entryId: string; summarize: boolean }
+  | {
+      type: 'navigate_tree';
+      entryId: string;
+      summarize: boolean;
+      beforeUser?: boolean;
+    }
   | {
       type:
         | 'clone'

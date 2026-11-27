@@ -1,6 +1,24 @@
 # 原地编辑重发验证记录
 
-## 实现范围
+## 2026-11-27 Windows 验证记录
+
+编辑重发在同一个会话文件内继续，旧分支可通过 `/tree` 查阅。新增侧栏回归从「最近」打开会话，验证重发后的回答和侧栏条目数量。
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run check` | 0 错误，0 警告 |
+| `npm test` | 64 个文件，480 项通过，0 失败 |
+| `node --test scripts/desktop.test.mjs scripts/release-notes.test.mjs` | 6 项通过，0 失败，0 跳过 |
+| `CI=1 DEBUG=pw:webserver node node_modules/@playwright/test/cli.js test --workers=1` | 系统 Edge 全量 131 项通过，0 失败，0 跳过。此前运行在准备阶段等待 Vite 页面加载超时 |
+| `npm run build` | 通过，Vite 提示主包大小超过默认阈值 |
+| `npx prettier --check`（修改文件）、`git diff --check` | 通过 |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | 通过 |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` | 通过，Rust 输出 Windows 增量缓存目录访问警告 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked` | 119 项通过，0 失败，1 项既有忽略。`platform::tests::installed_pi_starts_with_gui_path` 已用 `--ignored` 单独执行并通过 |
+
+已查看宽屏浅色和窄屏深色编辑区截图。通过本机 Pi 1.5.2 RPC 和临时会话验证有回复、无回复两种记录均可回到目标用户消息之前，原分支仍在，目录只有原会话文件。此次 RPC 验证未请求真实模型。三平台原生打包和客户端安装验收尚未执行。
+
+## 初版实现范围
 
 - 已确认用户消息使用铅笔图标入口；原地复用 DraftEditor、DraftAttachments。
 - 编辑区仅取消／发送，辅助说明“从此处重新回答，文件不回退。”。
@@ -8,7 +26,7 @@
 - 从当前分支定位历史起点并复用 Pi fork before 语义，保留原会话文件，不操作项目文件。
 - 新增测试自动由现有 npm test、npm run test:browser 收录，不新增独立测试套件或绕过 CI。
 
-## 最终版本实际执行
+## 初版 macOS 验证记录
 
 本机 macOS ARM64；全部命令退出码为 0。Cargo 初次因 PATH 缺少工具失败，定位已有工具链后使用 `export PATH="$HOME/.cargo/bin:$PATH"` 执行，未修改项目配置。
 

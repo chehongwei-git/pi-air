@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 for (const narrow of [false, true]) {
-  test(`原地编辑、取消与分支重发 ${narrow ? '窄屏深色' : '宽屏浅色'}`, async ({
+  test(`原地编辑、取消与原会话重发 ${narrow ? '窄屏深色' : '宽屏浅色'}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: narrow ? 480 : 1200, height: 800 });
@@ -43,6 +43,7 @@ for (const narrow of [false, true]) {
     await page.evaluate(() => (window as any).setRunning(false));
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(page.getByText('这是重新生成的回答。')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).editTarget)).toBe('u');
     await expect(page.getByText('修改后的消息', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as any).sent)).toEqual([
       '修改后的消息',

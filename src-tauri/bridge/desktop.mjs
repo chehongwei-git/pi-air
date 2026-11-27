@@ -338,10 +338,22 @@ export default function desktopBridge(pi) {
       const input = JSON.parse(args);
       if (typeof input.entryId !== 'string' || !input.entryId)
         throw new Error('无效树节点。');
+      const beforeUser = input.beforeUser === true;
+      const target = beforeUser && ctx.sessionManager.getEntry(input.entryId);
+      if (beforeUser) {
+        if (target?.type !== 'message' || target.message.role !== 'user')
+          throw new Error('原用户消息已变化，请重新编辑。');
+        // Pi 对当前叶节点导航会直接返回。追加不进入模型上下文的标记，
+        // 让仅有用户消息或回复失败的会话也能退到该消息之前。
+        if (ctx.sessionManager.getLeafId() === target.id)
+          pi.appendEntry('pi-desktop-edit-checkpoint');
+      }
       const result = await ctx.navigateTree(input.entryId, {
-        summarize: input.summarize === true,
+        summarize: !beforeUser && input.summarize === true,
       });
       if (result.cancelled) throw new Error('树导航已被 Pi 扩展取消。');
+      if (target && ctx.sessionManager.getLeafId() !== target.parentId)
+        throw new Error('重发位置已变化，请重新打开会话后编辑。');
     },
   });
   pi.registerCommand(bridgeCommands.reload, {

@@ -245,6 +245,8 @@ pub enum Action {
         #[serde(rename = "entryId")]
         entry_id: String,
         summarize: bool,
+        #[serde(default, rename = "beforeUser")]
+        before_user: bool,
     },
     State,
     History {

@@ -282,7 +282,14 @@ async function mock(
                 return { levels: ['off'] };
               case 'commands':
                 return { commands: host.bridgeCommands ?? [] };
+              case 'navigate_tree':
+                host.editedSession = {
+                  path: runtime.sessionFile,
+                  ...args.action,
+                };
+                return {};
               case 'session_tree':
+                if (host.editTree) return host.editTree;
                 if (host.fatalTree) {
                   wake(runtime, {
                     type: 'failed',
@@ -342,6 +349,17 @@ async function mock(
                   });
                 if (host.queuePrompts && args.action.mode)
                   return { disposition: 'queued' };
+                if (host.editedSession?.path === runtime.sessionFile) {
+                  host.historyMessages = [
+                    message('edited-user', 'user', args.action.message),
+                    message(
+                      'edited-assistant',
+                      'assistant',
+                      '这是重新生成的回答。',
+                    ),
+                  ];
+                  return {};
+                }
                 runtime.pending = [
                   { type: 'run', state: 'running' },
                   {
@@ -3463,6 +3481,46 @@ test('sidebar search preserves folds and exposes inline actions with keyboard fo
   await expect(
     page.getByRole('button', { name: '已归档', exact: true }),
   ).toBeVisible();
+});
+
+test('从最近打开历史会话，编辑重发后仍保留同一条记录', async ({ page }) => {
+  await mock(page, 2, true);
+  await page.addInitScript(() => {
+    (window as any).editTree = {
+      nodes: [
+        { id: '0', parentId: null, label: 'user' },
+        { id: '1', parentId: '0', label: 'assistant' },
+      ],
+      leafId: '1',
+    };
+  });
+  await page.goto('/');
+  const recent = page.getByRole('region', { name: '最近', exact: true });
+  const session = recent.locator('[data-sidebar-path="alpha.jsonl"]');
+  const rows = recent.locator('[data-sidebar-kind="session"]');
+  await expect(rows).toHaveCount(2);
+  await session.click();
+  await page.getByRole('button', { name: '编辑并重发' }).click();
+  await page
+    .getByRole('textbox', { name: '编辑消息内容' })
+    .fill('修改后的历史消息');
+  await page
+    .locator('.inline-message-edit')
+    .getByRole('button', { name: '发送', exact: true })
+    .click();
+  await expect(page.getByText('这是重新生成的回答。')).toBeVisible();
+  await expect(
+    page.getByText('修改后的历史消息', { exact: true }),
+  ).toBeVisible();
+  await expect(session).toHaveCount(1);
+  await expect(rows).toHaveCount(2);
+  expect(await page.evaluate(() => (window as any).editedSession)).toEqual({
+    path: 'alpha.jsonl',
+    type: 'navigate_tree',
+    entryId: '0',
+    summarize: false,
+    beforeUser: true,
+  });
 });
 
 test('history management preserves transcript and draft, filters and restores keyboard focus with undo', async ({

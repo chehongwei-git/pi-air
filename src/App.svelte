@@ -1470,7 +1470,7 @@
                     void session.editMessage(message);
                   }}
                   oncancelEdit={() => {
-                    session.messageEdit = null;
+                    void session.cancelMessageEdit();
                   }}
                   onresend={() => {
                     void session.resendMessage();

@@ -20,7 +20,7 @@
     role: 'assistant',
     text: '可以在消息旁提供铅笔图标，点击后原地编辑。',
   };
-  let path = 'original.jsonl';
+  const path = 'original.jsonl';
   let messages = [user, reply];
   host.sent = [];
   const desktop = new Desktop({
@@ -28,13 +28,17 @@
     action: async <T,>(_runtime: string, action: any): Promise<T> => {
       if (action.type === 'session_tree')
         return {
-          nodes: [{ id: 'u', parentId: null, label: 'user' }],
-          leafId: 'u',
+          nodes: [
+            { id: 'u', parentId: null, label: 'user' },
+            { id: 'a', parentId: 'u', label: 'assistant' },
+          ],
+          leafId: 'a',
         } as T;
-      if (action.type === 'fork') {
-        path = 'branch.jsonl';
-        return { cancelled: false } as T;
+      if (action.type === 'navigate_tree') {
+        host.editTarget = action.entryId;
+        return {} as T;
       }
+      if (action.type === 'fork') throw new Error('编辑重发不应创建会话');
       if (action.type === 'state') return { sessionFile: path } as T;
       if (action.type === 'prompt') {
         host.sent.push(action.message);
@@ -70,7 +74,7 @@
       void desktop.editMessage(message);
     }}
     oncancelEdit={() => {
-      desktop.messageEdit = null;
+      void desktop.cancelMessageEdit();
     }}
     onresend={() => {
       void desktop.resendMessage();

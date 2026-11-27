@@ -30,6 +30,7 @@ function fixture() {
     (args: string, ctx: Context) => Promise<void>
   >();
   const setModel = vi.fn().mockResolvedValue(true);
+  const appendEntry = vi.fn();
   let level = 'off';
   const setThinkingLevel = vi.fn((value: string) => {
     level = value;
@@ -43,6 +44,7 @@ function fixture() {
       handlers.set(name, command.handler);
     },
     setModel,
+    appendEntry,
     on: (event: string, handler: (event: unknown, ctx: Context) => void) =>
       events.set(event, handler),
     getThinkingLevel: () => level,
@@ -64,6 +66,7 @@ function fixture() {
   };
   return {
     handlers,
+    appendEntry,
     setModel,
     ctx,
     events,
@@ -426,6 +429,31 @@ describe('Pi desktop bridge', () => {
         context,
       ),
     ).rejects.toThrow('取消');
+  });
+  it('rewinds a user leaf to its parent without copying the session', async () => {
+    const { handlers, ctx, appendEntry } = fixture();
+    const target = {
+      id: 'user',
+      parentId: null,
+      type: 'message',
+      message: { role: 'user' },
+    };
+    const getLeafId = vi.fn().mockReturnValue('user');
+    const navigateTree = vi.fn(async () => {
+      expect(appendEntry).toHaveBeenCalledWith('pi-desktop-edit-checkpoint');
+      getLeafId.mockReturnValue(null);
+      return { cancelled: false };
+    });
+    const context = {
+      ...ctx,
+      navigateTree,
+      sessionManager: { getEntry: () => target, getLeafId },
+    };
+    await handlers.get('pi-desktop-navigate-v1')!(
+      JSON.stringify({ entryId: 'user', beforeUser: true }),
+      context,
+    );
+    expect(navigateTree).toHaveBeenCalledWith('user', { summarize: false });
   });
   it('rejects busy sessions and malformed config', async () => {
     const { handlers, ctx } = fixture();

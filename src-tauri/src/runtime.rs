@@ -401,10 +401,11 @@ impl Handle {
             Action::NavigateTree {
                 entry_id,
                 summarize,
+                before_user,
             } => {
                 self.bridge(
                     "pi-desktop-navigate-v1",
-                    json!({"entryId":entry_id,"summarize":summarize}),
+                    json!({"entryId":entry_id,"summarize":summarize,"beforeUser":before_user}),
                     Kind::BridgeRefresh,
                 )
                 .await
