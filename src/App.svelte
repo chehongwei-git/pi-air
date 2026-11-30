@@ -18,6 +18,7 @@
   import Modal from './lib/components/Modal.svelte';
   import type SettingsDialog from './lib/components/SettingsDialog.svelte';
   import type PluginsPage from './lib/components/PluginsPage.svelte';
+  import { Updates, UPDATE_INTERVAL } from './lib/updates.svelte';
   import LazyPage from './lib/components/LazyPage.svelte';
   // 低频管理功能不进入启动依赖图；类型引用不产生同步加载。
   const loadSettings = () => import('./lib/components/SettingsDialog.svelte');
@@ -155,6 +156,8 @@
   }
   let displayProject = $derived(desktop.newChatProject ?? desktop.project);
   let sidebar = $state(true);
+  const updates = new Updates();
+  const updateCount = $derived(updates.scopes['']?.report?.items.length ?? 0);
   let pluginsOpen = $state(false);
   let pluginsPage = $state<PluginsPage>();
   let pluginsTrigger: HTMLElement | null = null;
@@ -482,6 +485,14 @@
     }
     preferencesReady = true;
     void workspace.init();
+    let updateTimer: number | undefined;
+    if (isTauri()) {
+      void updates.check();
+      updateTimer = window.setInterval(
+        () => void updates.check(),
+        UPDATE_INTERVAL,
+      );
+    }
     const stopClose = isTauri()
       ? listen('desktop-close-requested', () => {
           void workspace.requestExit();
@@ -494,6 +505,7 @@
     };
     media.addEventListener('change', change);
     return () => {
+      window.clearInterval(updateTimer);
       media.removeEventListener('change', change);
       workspace.dispose();
       void stopClose.then((stop) => stop());
@@ -1031,8 +1043,11 @@
       <button
         class="sidebar-settings"
         aria-current={pluginsOpen ? 'page' : undefined}
+        aria-label={updateCount ? `插件 ${updateCount} 项更新` : '插件'}
         onclick={openPlugins}
-        ><Icon name="plug" size={19} /><span>插件</span></button
+        ><Icon name="plug" size={19} /><span>插件</span>{#if updateCount}<small
+            class="unsaved-hint">{updateCount} 项更新</small
+          >{/if}</button
       >
       <button
         class="sidebar-settings"
@@ -1259,6 +1274,7 @@
         {#snippet children(Page)}
           <Page
             bind:this={pluginsPage}
+            {updates}
             projects={workspace.projects}
             sessions={workspace.sessions}
             onclose={() => void closePlugins()}

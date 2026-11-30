@@ -27,6 +27,7 @@ mod supervisor;
 mod text_presentation;
 mod tool;
 mod types;
+mod updates;
 
 use serde_json::{json, Value};
 use std::{
@@ -680,6 +681,52 @@ async fn npm_detail(name: String, version: String) -> Result<npm_registry::Packa
     npm_registry::detail(name, version).await
 }
 
+/// 后台检查与手动检查共用只读端口，不启动 Agent 或安装包。
+#[tauri::command]
+async fn check_updates(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project: Option<String>,
+) -> Result<updates::Report> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| AppError::new("HOME", "无法读取用户目录"))?;
+    updates::check(
+        &state.config()?,
+        &home,
+        project.as_deref().map(std::path::Path::new),
+    )
+    .await
+}
+
+/// 与现有安装命令共用锁，避免同时修改包目录。
+#[tauri::command]
+async fn apply_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project: Option<String>,
+    source: Option<String>,
+    latest: String,
+) -> Result<String> {
+    let _gate = state
+        .plugin_operations
+        .try_lock()
+        .map_err(|_| AppError::new("UPDATE_BUSY", "另一个插件操作正在执行，请稍后重试"))?;
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| AppError::new("HOME", "无法读取用户目录"))?;
+    updates::apply(
+        &state.config()?,
+        &home,
+        project.as_deref().map(std::path::Path::new),
+        source,
+        latest,
+    )
+    .await
+}
+
 /// 来源操作有独立串行锁；不与会话生命周期锁耦合，不阻塞停止任务。
 #[tauri::command]
 async fn plugin_command(
@@ -688,6 +735,9 @@ async fn plugin_command(
     project: Option<String>,
     request: plugin_commands::Request,
 ) -> Result<Value> {
+    if request.action == "update-self" {
+        return Err(AppError::new("PLUGIN_ACTION", "请使用专用的 Pi 更新入口"));
+    }
     let _gate = state.plugin_operations.lock().await;
     let home = app
         .path()
@@ -774,6 +824,8 @@ pub fn run() {
             change_plugin,
             plugin_detail,
             plugin_command,
+            check_updates,
+            apply_update,
             pick_files,
             paste_files,
             preview_file,

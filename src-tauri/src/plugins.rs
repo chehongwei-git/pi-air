@@ -61,7 +61,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
         Err(error) => Err(error.into()),
     }
 }
-fn document(path: &Path) -> Result<Value> {
+pub(crate) fn document(path: &Path) -> Result<Value> {
     let bytes = read(path)?;
     if bytes.is_empty() && !path.exists() {
         return Ok(json!({}));
@@ -73,6 +73,25 @@ fn document(path: &Path) -> Result<Value> {
         return Err(fail("插件配置须为 JSON 对象"));
     }
     Ok(value)
+}
+/// 仅读取当前配置范围的安装声明，包括对象形式的资源过滤配置。
+pub(crate) fn package_sources(dir: &Path) -> Result<Vec<String>> {
+    let settings = document(&dir.join("settings.json"))?;
+    let Some(packages) = settings.get("packages") else {
+        return Ok(Vec::new());
+    };
+    packages
+        .as_array()
+        .ok_or_else(|| fail("packages 须为数组"))?
+        .iter()
+        .map(|package| {
+            package
+                .as_str()
+                .or_else(|| package["source"].as_str())
+                .map(str::to_owned)
+                .ok_or_else(|| fail("安装包缺少 source"))
+        })
+        .collect()
 }
 fn files(agent: &Path, project: Option<&Path>) -> Vec<PathBuf> {
     let mut paths = vec![agent.join("settings.json"), agent.join("mcp.json")];

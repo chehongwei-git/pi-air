@@ -5,6 +5,8 @@
   import SettingsSelect from './SettingsSelect.svelte';
   import PluginDetail from './PluginDetail.svelte';
   import PluginOnlineInstall from './PluginOnlineInstall.svelte';
+  import UpdatePanel from './UpdatePanel.svelte';
+  import type { Updates } from '../updates.svelte';
   import { errorMessage } from '../client';
   import {
     pluginBridge,
@@ -28,17 +30,24 @@
     sessions,
     onclose,
     api = pluginBridge,
+    updates,
   }: {
     projects: { path: string; name?: string }[];
     sessions: Session[];
     onclose: () => void;
     api?: typeof pluginBridge;
+    updates?: Updates;
   } = $props();
   let tab = $state<'mcp' | 'skills' | 'extensions'>('mcp');
   let project = $state('');
   let search = $state('');
   let catalog = $state<PluginCatalog | null>(null);
-  let busy = $state(false);
+  let catalogBusy = $state(false);
+  const busy = $derived(catalogBusy || !!updates?.applying);
+  let updatesExpanded = $state<boolean | null>(null);
+  const showUpdates = $derived(
+    updatesExpanded ?? !!updates?.scopes[project]?.report?.items.length,
+  );
   let error = $state('');
   let status = $state('');
   let selected = $state<Plugin | null>(null);
@@ -160,6 +169,7 @@
   });
   /** 所有导航共用就地保护；操作执行中不卸载页面，避免丢失结果。 */
   export function requestLeave(action: () => void = onclose): void {
+    if (updates?.applying) return;
     if (busy || dirty) {
       pendingLeave = action;
       return;
@@ -173,7 +183,7 @@
   }
   async function load() {
     const token = ++generation;
-    busy = true;
+    catalogBusy = true;
     clearFeedback();
     try {
       const result = await api.catalog(project || null);
@@ -181,7 +191,7 @@
     } catch (e) {
       if (token === generation) error = errorMessage(e);
     } finally {
-      if (token === generation) busy = false;
+      if (token === generation) catalogBusy = false;
     }
   }
   function reset() {
@@ -217,7 +227,7 @@
   }
   async function change(change: Omit<PluginChange, 'revision'>) {
     if (!catalog || busy) return;
-    busy = true;
+    catalogBusy = true;
     error = '';
     try {
       catalog = await api.change(project || null, {
@@ -229,7 +239,7 @@
     } catch (e) {
       error = errorMessage(e);
     } finally {
-      busy = false;
+      catalogBusy = false;
     }
   }
   async function inspect(item: Plugin, trigger: HTMLElement) {
@@ -265,7 +275,7 @@
   }
   async function command(action: string, value = source.trim()) {
     if (busy) return;
-    busy = true;
+    catalogBusy = true;
     error = '';
     status = '正在执行 Pi 操作，请勿重复提交…';
     try {
@@ -280,12 +290,12 @@
       error = errorMessage(e);
       status = '操作未确认成功。请重新读取配置后核对，不会自动重试。';
     } finally {
-      busy = false;
+      catalogBusy = false;
     }
   }
   async function apply(session: Session) {
     if (busy || session.run !== 'idle') return;
-    busy = true;
+    catalogBusy = true;
     error = '';
     const runtime = session.runtimeId;
     try {
@@ -300,7 +310,7 @@
     } catch (e) {
       error = `配置仍已保存，重新加载失败：${errorMessage(e)}`;
     } finally {
-      busy = false;
+      catalogBusy = false;
     }
   }
   /** 全局安装影响所有已连接会话；列表刷新失败不重放安装命令。 */
@@ -383,6 +393,19 @@
       <p>为 Pi 连接工具、装配技能与扩展。</p>
     </div>
     <div class="header-actions">
+      {#if updates}<button
+          disabled={busy}
+          aria-expanded={showUpdates && !adding && !selected && !online}
+          onclick={() => {
+            if (adding || selected || online)
+              navigate(() => {
+                updatesExpanded = true;
+              });
+            else updatesExpanded = !showUpdates;
+          }}
+          >更新{#if updates.scopes[project]?.report?.items.length}
+            ({updates.scopes[project]?.report?.items.length}){/if}</button
+        >{/if}
       <button
         disabled={busy}
         onclick={(event) => {
@@ -440,6 +463,8 @@
               onchange={(value) => {
                 reset();
                 project = value ?? '';
+                updatesExpanded = null;
+                if (project) void updates?.check(project);
                 void load();
               }}
             />
@@ -488,6 +513,23 @@
               : scopeLabel}</span
           >
         </div>{/if}
+      {#if updates && showUpdates && !adding && !selected && !online}
+        {#key project}
+          <UpdatePanel
+            {updates}
+            {project}
+            {scopeLabel}
+            blocked={sessions.some(
+              (session) =>
+                session.run !== 'idle' || session.connection === 'starting',
+            )}
+            {catalogBusy}
+            onapply={() => {
+              updatesExpanded = true;
+            }}
+          />
+        {/key}
+      {/if}
       {#if error}<div class="feedback failure" role="alert">
           <Icon name="warning" size={17} />
           <div>
@@ -526,7 +568,7 @@
           {api}
           projectItems={catalog?.items ?? []}
           onbusy={(value) => {
-            busy = value;
+            catalogBusy = value;
           }}
           ondirty={(value) => {
             onlineDirty = value;

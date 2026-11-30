@@ -9,9 +9,11 @@ async function mock(
   count = 2,
   workspaces = false,
   projectCount = 2,
+  updates = false,
 ) {
   await page.addInitScript(
-    ({ count, workspaces, projectCount }) => {
+    ({ count, workspaces, projectCount, updates }) => {
+      let piUpdated = false;
       const host = window as any;
       let serial = 0;
       const callbacks = new Map();
@@ -44,7 +46,12 @@ async function mock(
         contentRef: null,
         name: null,
       });
+      if (updates) host.isTauri = true;
       host.__TAURI_INTERNALS__ = {
+        metadata: {
+          currentWindow: { label: 'main' },
+          currentWebview: { label: 'main' },
+        },
         transformCallback(callback: any) {
           const id = ++serial;
           callbacks.set(id, callback);
@@ -60,6 +67,36 @@ async function mock(
             action: args.action,
             sessionPath: args.sessionPath,
           });
+          if (updates && command === 'plugin:webview|set_webview_zoom') return;
+          if (updates && command === 'plugin:event|listen') return ++serial;
+          if (command === 'check_updates')
+            return {
+              items:
+                updates && !piUpdated && !args.project
+                  ? [
+                      {
+                        source: null,
+                        name: 'Pi',
+                        installed: '1.5.0',
+                        latest: '1.6.0',
+                      },
+                    ]
+                  : [],
+              warnings: [],
+            };
+          if (command === 'plugin_catalog' && updates)
+            return {
+              revision: '1',
+              directory: '/agent',
+              items: [],
+              warnings: [],
+            };
+          if (command === 'apply_update' && updates) {
+            if (args.source !== null || args.latest !== '1.6.0' || args.project)
+              throw new Error('更新目标错误');
+            piUpdated = true;
+            return 'Pi 已更新至 1.6.0。重启 Pi Air 后使用新版本。';
+          }
           if (command === 'get_settings') return settings;
           if (command === 'save_settings') {
             // 延迟落盘，用真实页面验证提交期间的导航和重复提交保护。
@@ -438,7 +475,7 @@ async function mock(
         host.longTasks.push(...list.getEntries().map((e) => e.duration));
       }).observe({ entryTypes: ['longtask'] });
     },
-    { count, workspaces, projectCount },
+    { count, workspaces, projectCount, updates },
   );
 }
 test('slash commands list executable commands, complete with keyboard and execute locally in both themes', async ({
@@ -1054,6 +1091,35 @@ test('plan status is readable and stop cancels the extension choice without hang
       ),
     )
     .toBe(true);
+});
+
+test('update notices lead to an inline confirmation and refresh the sidebar count', async ({
+  page,
+}) => {
+  await mock(page, 2, false, 2, true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '插件 1 项更新' }).click();
+  const panel = page.getByRole('region', { name: '更新检查' });
+  await expect(panel).toContainText('1.5.0 → 1.6.0');
+  await panel.getByRole('button', { name: '更新 Pi' }).click();
+  await expect(panel.getByRole('button', { name: '取消' })).toBeFocused();
+  await panel.getByRole('button', { name: '取消' }).click();
+  await expect(panel.getByRole('button', { name: '更新 Pi' })).toBeFocused();
+  expect(
+    await page.evaluate(() =>
+      (window as any).ipcCalls.filter(
+        (call: any) => call.command === 'apply_update',
+      ),
+    ),
+  ).toHaveLength(0);
+  await panel.getByRole('button', { name: '更新 Pi' }).click();
+  await panel.getByRole('button', { name: '确认更新' }).click();
+  await expect(panel).toContainText('Pi 已更新至 1.6.0');
+  await expect(
+    page.getByRole('button', { name: '插件', exact: true }),
+  ).toBeVisible();
+  await panel.getByRole('button', { name: '检查更新' }).click();
+  await expect(panel).toContainText('未发现可检测的更新');
 });
 
 test('settings use native nested menus and remain inside the viewport', async ({

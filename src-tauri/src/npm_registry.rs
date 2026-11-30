@@ -57,7 +57,7 @@ fn selector(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c));
     tag || version(value)
 }
-fn version(value: &str) -> bool {
+pub(crate) fn version(value: &str) -> bool {
     if value.len() > 128 {
         return false;
     }
@@ -88,7 +88,7 @@ fn version(value: &str) -> bool {
         && pre.is_none_or(|s| identifiers(s, true))
         && build.is_none_or(|s| identifiers(s, false))
 }
-fn spec(value: &str) -> Option<(&str, &str)> {
+pub(crate) fn spec(value: &str) -> Option<(&str, &str)> {
     let value = value.strip_prefix("npm:").unwrap_or(value);
     let split = value.rfind('@').filter(|i| *i > 0);
     let (name, selected) = split.map_or((value, "latest"), |i| (&value[..i], &value[i + 1..]));
@@ -111,7 +111,7 @@ fn query(value: &str) -> Result<&str> {
     }
     Ok(value)
 }
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     Client::builder()
         .timeout(Duration::from_secs(15))
         // registry API 不需要重定向，完全关闭以免携带查询到其它主机。
@@ -128,7 +128,7 @@ fn endpoint(name: &str, selected: &str) -> Result<Url> {
         .push(selected);
     Ok(url)
 }
-async fn fetch(client: &Client, url: Url, limit: usize) -> Result<Option<Value>> {
+pub(crate) async fn fetch(client: &Client, url: Url, limit: usize) -> Result<Option<Value>> {
     let mut response = client.get(url).send().await.map_err(|e| {
         fail(if e.is_timeout() {
             "npm 查询超时，请稍后重试"
@@ -187,7 +187,11 @@ fn project(value: &Value) -> Option<Package> {
         pi_manifest: value["pi"].is_object(),
     })
 }
-async fn detail_with(client: &Client, name: &str, selected: &str) -> Result<Option<Package>> {
+pub(crate) async fn detail_with(
+    client: &Client,
+    name: &str,
+    selected: &str,
+) -> Result<Option<Package>> {
     let Some(value) = fetch(client, endpoint(name, selected)?, 5 * 1024 * 1024).await? else {
         return Ok(None);
     };
