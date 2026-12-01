@@ -50,6 +50,29 @@ it('renders full Markdown from paged arguments without opening tool details', as
     ['args', 12],
   ]);
 });
+it('reads the completion result when the managed-draft plugin submits empty arguments', async () => {
+  const read = vi.fn(async (id: string) => ({
+    text:
+      id === 'args'
+        ? '{"plan":""}'
+        : '**Proposed Plan**\n\n# Managed draft plan\n\n- Preserve the draft',
+    next: 0,
+    done: true,
+  }));
+  const view = render(PlanMessage, {
+    ...props(read),
+    message: { ...message, contentRef: 'result' },
+  });
+  expect(
+    await view.findByRole('heading', { name: 'Managed draft plan' }),
+  ).toBeVisible();
+  expect(view.getByText('Preserve the draft')).toBeVisible();
+  expect(read.mock.calls).toEqual([
+    ['args', 0],
+    ['result', 0],
+  ]);
+});
+
 it('retries failed reads inline and does not label a failed submission as complete', async () => {
   const options = props();
   options.read.mockRejectedValueOnce(new Error('读取失败'));
@@ -91,6 +114,38 @@ it('discards stale references when switching plans', async () => {
     view.queryByRole('heading', { name: '旧方案' }),
   ).not.toBeInTheDocument();
 });
+it.each([
+  JSON.stringify('# 直接返回的计划'),
+  JSON.stringify({ content: '# content 字段计划' }),
+  JSON.stringify({ result: { plan: '# 嵌套计划' } }),
+])(
+  'reads plan bodies across supported argument formats',
+  async (argumentsText) => {
+    const view = render(
+      PlanMessage,
+      props(
+        vi.fn().mockResolvedValue({ text: argumentsText, next: 0, done: true }),
+      ),
+    );
+    expect(await view.findByRole('heading')).toBeVisible();
+  },
+);
+
+it('shows unknown non-empty argument formats instead of hiding the plan payload', async () => {
+  const view = render(
+    PlanMessage,
+    props(
+      vi.fn().mockResolvedValue({
+        text: JSON.stringify({ proposal: '新版参数中的计划正文' }),
+        next: 0,
+        done: true,
+      }),
+    ),
+  );
+  expect(await view.findByText(/新版参数中的计划正文/)).toBeVisible();
+  expect(view.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it.each([
   { text: '{}', done: true, next: 0 },
   { text: '{', done: false, next: 0 },
