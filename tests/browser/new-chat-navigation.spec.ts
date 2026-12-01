@@ -322,5 +322,14 @@ test('returns from a new-chat draft to existing sessions', async ({ page }) => {
     .getByRole('button', { name: 'original project', exact: true })
     .click();
   await expect(input).toHaveValue('Existing draft');
+
+  // 直接重载页面模拟未触发桌面退出保存的重启。
+  await input.fill('重启后继续编辑的草稿');
+  await page.reload();
+  await expect(input).toHaveValue('重启后继续编辑的草稿');
+  await input.fill('');
+  await page.reload();
+  await expect(page.getByText('已连接', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('');
   expect(errors).toEqual([]);
 });

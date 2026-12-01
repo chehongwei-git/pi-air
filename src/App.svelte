@@ -462,6 +462,10 @@
         )
       : null,
   );
+  // 随输入变化保存草稿，复用退出时的恢复格式。
+  $effect(() => {
+    workspace.persist();
+  });
   onMount(() => {
     try {
       const saved = JSON.parse(

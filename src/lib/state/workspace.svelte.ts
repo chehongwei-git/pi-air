@@ -186,7 +186,7 @@ export class Workspace {
       eligible,
     );
   }
-  private initializing = true;
+  private initializing = $state(true);
   private ensuring = new Map<Desktop, Promise<void>>();
   private pendingModel = new Map<Desktop, { key: string; thinking: string }>();
   private pendingOpen = new Map<string, Promise<void>>();
@@ -309,7 +309,6 @@ export class Workspace {
   async init(): Promise<void> {
     const initial = this.active;
     await initial.init();
-    this.initializing = false;
     this.retain(initial);
     try {
       const stored = JSON.parse(
@@ -366,6 +365,8 @@ export class Workspace {
     } catch {
       this.error = '工作区恢复数据读取失败，当前输入仍可使用。';
     }
+    // 恢复完成前禁止写入，以免启动时的空草稿覆盖上次保留的输入。
+    this.initializing = false;
     this.unwatchProjects = await this.api.watchProjects(() => {
       clearTimeout(this.locationTimer);
       this.locationTimer = setTimeout(() => {
@@ -1076,7 +1077,7 @@ export class Workspace {
   }
   /** 单键替换保存草稿和中断快照；图片正文始终不写入 localStorage。 */
   persist(): void {
-    if (this.exiting) return;
+    if (this.initializing || this.exiting) return;
     const drafts = this.sessions.flatMap((session) => {
       const interrupted =
         !!session.task && ['queued', 'running'].includes(session.task.state);
