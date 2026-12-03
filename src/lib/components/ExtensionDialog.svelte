@@ -8,8 +8,10 @@
   let {
     request,
     onrespond,
+    local = false,
   }: {
-    request: ExtensionRequest;
+    request: Omit<ExtensionRequest, 'type' | 'id'>;
+    local?: boolean;
     onrespond: (value: {
       value?: string;
       confirmed?: boolean;
@@ -17,16 +19,21 @@
     }) => void | Promise<void>;
   } = $props();
   let value = $state(initialValue());
-  let completed = false;
+  let completed = $state(false);
+  let region: HTMLElement;
   let failure = $state('');
   let expanded = $state(true);
-  let toggle: HTMLButtonElement;
+  let toggle = $state<HTMLButtonElement>();
   /** 收起隐藏区域前将焦点交回入口，避免键盘焦点遗失。 */
   function collapse(event: KeyboardEvent): void {
     if (event.key !== 'Escape') return;
     event.stopPropagation();
+    if (local) {
+      if (!event.isComposing) void respond({ cancelled: true });
+      return;
+    }
     expanded = false;
-    toggle.focus({ preventScroll: true });
+    toggle?.focus({ preventScroll: true });
   }
   /** keyed 交互区每个 request 只拍摄一次初值，避免输入被外部通知重置。 */
   function initialValue(): string {
@@ -48,7 +55,39 @@
       completed = false;
     }
   }
+  /** 只在用户进入选项后接管方向键，避免打断正文和草稿。 */
+  function navigateOptions(event: KeyboardEvent): void {
+    if (
+      ![
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'Home',
+        'End',
+      ].includes(event.key)
+    )
+      return;
+    const options = [
+      ...(event.currentTarget as HTMLElement).querySelectorAll('button'),
+    ];
+    const index = options.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const step = ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 1;
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? options.length - 1
+          : (index + step + options.length) % options.length;
+    options[next]?.focus();
+  }
   onMount(() => {
+    if (local)
+      region
+        .querySelector<HTMLElement>('textarea, .option-list button')
+        ?.focus({ preventScroll: true });
     if (request.timeout === undefined) return;
     const timer = setTimeout(
       () => respond({ cancelled: true }),
@@ -66,8 +105,13 @@
       </details>
     {:else}<p class="dialog-message">{request.message}</p>{/if}
   {/if}
-  {#if request.method === 'select'}<div class="option-list">
+  <!-- svelte-ignore a11y_no_static_element_interactions (按键从原生按钮冒泡) -->
+  {#if request.method === 'select'}<div
+      class="option-list"
+      onkeydown={navigateOptions}
+    >
       {#each request.options ?? [] as option}<button
+          disabled={completed}
           onclick={() => respond({ value: option })}
           >{terminalText(option)}</button
         >{/each}
@@ -83,17 +127,25 @@
       >{#if request.method === 'editor'}<textarea bind:value rows="8"
         ></textarea>{:else}<input
           bind:value
+          placeholder={request.placeholder}
           onkeydown={(event) => {
             if (event.key === 'Enter' && !event.isComposing) respond({ value });
           }}
         />{/if}</label
     >
     <footer class="modal-actions">
-      <button class="primary" onclick={() => respond({ value })}>提交</button>
+      <button
+        class="primary"
+        disabled={completed || (local && !value.trim())}
+        onclick={() => respond({ value })}>提交</button
+      >
     </footer>{/if}
 {/snippet}
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape 从行内控件冒泡) -->
 <section
+  bind:this={region}
+  onkeydown={local ? collapse : undefined}
   class="inline-choice"
   class:selection={request.method === 'select'}
   aria-label={request.title ?? 'Pi 需要你的输入'}
@@ -101,24 +153,30 @@
   <header>
     <strong>{request.title ?? 'Pi 需要你的输入'}</strong>
     <div class="choice-actions">
+      {#if !local}<button
+          bind:this={toggle}
+          class="text-button"
+          aria-expanded={expanded}
+          onclick={() => {
+            expanded = !expanded;
+          }}>{expanded ? '收起操作' : '展开操作（待选择）'}</button
+        >{/if}
       <button
-        bind:this={toggle}
         class="text-button"
-        aria-expanded={expanded}
-        onclick={() => {
-          expanded = !expanded;
-        }}>{expanded ? '收起操作' : '展开操作（待选择）'}</button
-      >
-      <button class="text-button" onclick={() => respond({ cancelled: true })}
-        >取消</button
+        disabled={completed}
+        onclick={() => respond({ cancelled: true })}>取消</button
       >
     </div>
   </header>
   {#if failure}<p role="alert">
-      响应未送达：{failure}。输入已保留，可再次提交。
+      {local ? '命令未提交' : '响应未送达'}：{failure}。输入已保留，可再次提交。
     </p>{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions (仅处理子控件冒泡的 Escape，不新增焦点节点。) -->
-  <div class="choice-content" hidden={!expanded} onkeydown={collapse}>
+  <div
+    class="choice-content"
+    hidden={!expanded}
+    onkeydown={local ? undefined : collapse}
+  >
     {@render content()}
   </div>
 </section>

@@ -24,6 +24,7 @@
   const loadSettings = () => import('./lib/components/SettingsDialog.svelte');
   const loadPlugins = () => import('./lib/components/PluginsPage.svelte');
   import ExtensionDialog from './lib/components/ExtensionDialog.svelte';
+  import { loopPresets } from './lib/commands';
   import BuiltinCommandDialog from './lib/components/BuiltinCommandDialog.svelte';
   import SidebarSession from './lib/components/SidebarSession.svelte';
   import SidebarRename from './lib/components/SidebarRename.svelte';
@@ -115,7 +116,8 @@
       ? 'error'
       : desktop.sidebarError
         ? 'sidebar'
-        : desktop.notice && desktop.run === 'aborting'
+        : desktop.notice &&
+            (desktop.run === 'aborting' || desktop.noticeTone === 'error')
           ? 'notice'
           : desktop.sidebarFeedback
             ? 'sidebar'
@@ -129,6 +131,14 @@
   let feedbackBack = $state<HTMLButtonElement>();
   let feedbackHovered = $state(false);
   let feedbackFocused = $state(false);
+  let feedbackIsError = $derived(
+    primaryNotice === 'error' ||
+      (primaryNotice === 'notice' && desktop.noticeTone === 'error'),
+  );
+  let feedbackIsWarning = $derived(
+    primaryNotice === 'notice' &&
+      (desktop.noticeTone === 'warning' || desktop.run === 'aborting'),
+  );
   let feedbackText = $derived(
     primaryNotice === 'error'
       ? desktop.error
@@ -1130,12 +1140,10 @@
               onclick={() => void toggleFeedback(true)}
             >
               <Icon
-                name={primaryNotice === 'error' || desktop.run === 'aborting'
-                  ? 'warning'
-                  : 'info'}
+                name={feedbackIsError || feedbackIsWarning ? 'warning' : 'info'}
                 size={16}
               />
-              <span role={primaryNotice === 'error' ? 'alert' : 'status'}
+              <span role={feedbackIsError ? 'alert' : 'status'}
                 >{feedbackText}</span
               ><small>{noticeCount}</small>
             </button>
@@ -1225,17 +1233,24 @@
                   ? '任务仍在停止中'
                   : ['会话路径已复制', '名称已更新'].includes(desktop.notice)
                     ? '操作成功'
-                    : '消息提示'}
+                    : desktop.noticeTone === 'error'
+                      ? '扩展错误'
+                      : desktop.noticeTone === 'warning'
+                        ? '扩展提醒'
+                        : '消息提示'}
                 tone={desktop.run === 'aborting'
                   ? 'warning'
-                  : ['会话路径已复制', '名称已更新'].includes(desktop.notice)
-                    ? 'success'
-                    : 'info'}
+                  : desktop.noticeTone !== 'info'
+                    ? desktop.noticeTone
+                    : ['会话路径已复制', '名称已更新'].includes(desktop.notice)
+                      ? 'success'
+                      : 'info'}
                 duration={(inHeader &&
                   (feedbackOpen || feedbackHovered || feedbackFocused)) ||
                 (!noticesExpanded && primaryNotice !== 'notice') ||
                 desktop.run === 'aborting' ||
-                desktop.run === 'compacting'
+                desktop.run === 'compacting' ||
+                desktop.noticeTone === 'error'
                   ? 0
                   : 3000}
                 ondismiss={() => {
@@ -1570,15 +1585,45 @@
                   }}
                 />
               {/key}
+            {:else if desktop.loopPreset}
+              {@const choice = desktop.loopPreset}
+              {#key choice}
+                <ExtensionDialog
+                  local
+                  request={choice.stage === 'select'
+                    ? {
+                        method: 'select',
+                        title: 'Select a loop preset',
+                        options: [...loopPresets],
+                      }
+                    : {
+                        method: 'editor',
+                        title: 'Enter loop breakout condition:',
+                      }}
+                  onrespond={async ({ value, cancelled }) => {
+                    const owner = desktop;
+                    await owner.chooseLoopPreset(
+                      choice,
+                      cancelled ? undefined : value,
+                    );
+                    await tick();
+                    if (
+                      desktop === owner &&
+                      !owner.loopPreset &&
+                      !owner.extensions.length
+                    )
+                      document
+                        .querySelector<HTMLElement>('[data-composer-input]')
+                        ?.focus({ preventScroll: true });
+                  }}
+                />
+              {/key}
             {/if}
             <!-- 新对话只是本地草稿，后台扩展状态仍属于原会话；返回时继续展示。 -->
-            {#if desktop.newChatProject === null && !desktop.openingSession}
-              {#each Object.entries(desktop.statuses).filter(([, value]) => value) as [key, value] (key)}<div
-                  class="extension-status"
-                >
-                  {value}
-                </div>{/each}
-              {#each Object.entries(desktop.visibleWidgets).filter(([, value]) => value.length) as [key, value] (key)}
+            {#snippet extensionWidgets(
+              placement: 'aboveEditor' | 'belowEditor',
+            )}
+              {#each Object.entries(desktop.visibleWidgets).filter(([key, lines]) => lines.length && (desktop.widgetPlacements[key] ?? 'aboveEditor') === placement) as [key, value] (key)}
                 {#if key === 'plan-todos'}
                   {#key `${desktop.runtimeId}:${desktop.snapshot.sessionFile ?? ''}`}
                     <PlanTodos
@@ -1602,11 +1647,16 @@
                         : undefined}
                     />
                   {/key}
-                {:else}<details class="widget">
-                    <summary>{key}</summary>
-                    <pre>{value.join('\n')}</pre>
-                  </details>{/if}
+                {:else}<pre class="widget" aria-label={key}>{value.join(
+                      '\n',
+                    )}</pre>{/if}
               {/each}
+            {/snippet}
+            {#if desktop.newChatProject === null && !desktop.openingSession}
+              {#each Object.entries(desktop.statuses).filter(([, value]) => value) as [key, value] (key)}
+                <div class="extension-status">{value}</div>
+              {/each}
+              {@render extensionWidgets('aboveEditor')}
             {/if}
             {#if desktop.task?.state === 'queued'}<div
                 class="queue-hint"
@@ -1665,6 +1715,9 @@
                   });
                 }}
               />{/key}
+            {#if desktop.newChatProject === null && !desktop.openingSession}
+              {@render extensionWidgets('belowEditor')}
+            {/if}
             <div class="composer-footnote">
               <p class="composer-note">
                 Pi 在本地项目中工作，请检查重要改动。{#if desktop.version}<span

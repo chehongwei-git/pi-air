@@ -101,6 +101,20 @@ struct Pending {
     bridge_command: Option<String>,
     bridge_error: Option<String>,
     clears_text_queue: bool,
+    may_wait_for_dialog: bool,
+    paused_at: Option<Instant>,
+}
+
+impl Pending {
+    fn resume_deadline(&mut self, now: Instant) {
+        if let Some(paused_at) = self.paused_at.take() {
+            self.deadline += now - paused_at;
+        }
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        self.paused_at.is_none() && self.deadline <= now
+    }
 }
 
 impl Request {
@@ -733,12 +747,20 @@ async fn actor(
                     if matches!(kind, Kind::Extension) {
                         // 扩展响应没有 RPC 回执，以管道写入成功作为恢复计时的边界。
                         let result = projection.extension_responded(command["id"].as_str().unwrap_or(""), &mut store);
+                        if !projection.waiting_for_extension() {
+                            let now = Instant::now();
+                            for request in pending.values_mut() { request.resume_deadline(now); }
+                        }
                         let _ = reply.send(result.map(|()| Value::Null));
                     }
                     else {
                         let seconds = if matches!(kind, Kind::Bridge | Kind::BridgeRefresh) { 120 } else if matches!(kind, Kind::LongRefresh) { 600 } else if matches!(kind, Kind::Reset | Kind::Restore | Kind::Refresh) { 30 } else if matches!(kind, Kind::Mutate) { 15 } else { 10 };
                         let bridge_command = if matches!(kind, Kind::Bridge | Kind::BridgeRefresh) { command["message"].as_str().and_then(|message| message.split_whitespace().next()).map(|message| format!("command:{}", message.trim_start_matches('/'))) } else { None };
-                        pending.insert(request_id, Pending { reply, kind, bridge_command, bridge_error: None, clears_text_queue: command["type"] == "clear_queue", deadline: Instant::now()+Duration::from_secs(seconds) });
+                        // RPC 对话没有父请求 ID。仅暂停可能触发对话的在途操作，查询仍须按时失败。
+                        let may_wait_for_dialog = matches!(kind, Kind::Bridge | Kind::BridgeRefresh | Kind::Reset | Kind::Refresh | Kind::LongRefresh)
+                            || command["type"] == "abort"
+                            || (command["type"] == "prompt" && command["message"].as_str().is_some_and(|s| s.starts_with('/')));
+                        pending.insert(request_id, Pending { reply, kind, bridge_command, bridge_error: None, clears_text_queue: command["type"] == "clear_queue", deadline: Instant::now()+Duration::from_secs(seconds), may_wait_for_dialog, paused_at: None });
                     }
                 }
                 Some(Request::Events { ack, reply }) => { let result = store.batch(&id, ack).and_then(|batch| serde_json::to_value(batch).map_err(|_| AppError::new("SERIALIZE", "批次编码失败"))); let _ = reply.send(result); }
@@ -809,10 +831,17 @@ async fn actor(
                         }).await.expect("changes recorder panicked");
                         changes = recorder;
                         if result.is_err() {
-                            let _ = store.push(json!({"type":"notice","message":"本轮代码变更保存失败，请从处理过程查看单次修改。"}));
+                            let _ = store.push(json!({"type":"notice","message":"本轮变更保存失败，请从处理过程查看单次修改。"}));
                         }
                     }
+                    let was_waiting = projection.waiting_for_extension();
                     if let Err(error) = projection.event(event, &mut store) { failure=Some(error); break; }
+                    if !was_waiting && projection.waiting_for_extension() {
+                        let now = Instant::now();
+                        for request in pending.values_mut().filter(|p| p.may_wait_for_dialog && !p.expired(now)) {
+                            request.paused_at = Some(now);
+                        }
+                    }
                     if let Some(next) = next {
                         lifecycle.send_replace(Progress { state: next, settled: previous.settled + u64::from(next == Lifecycle::Idle), failed:previous.failed });
                     }
@@ -821,7 +850,8 @@ async fn actor(
                 _ => { failure=Some(AppError::new("PROCESS_EXIT", "Pi 进程已退出，当前内容与草稿已保留")); break; }
             },
             _ = tick.tick() => {
-                let expired: Vec<_> = pending.iter().filter(|(_, p)| p.deadline<=Instant::now()).map(|(id, _)| id.clone()).collect();
+                let now = Instant::now();
+                let expired: Vec<_> = pending.iter().filter(|(_, p)| p.expired(now)).map(|(id, _)| id.clone()).collect();
                 for request_id in expired { projection.text_presentations.reject(&request_id); uncertain = true; if let Some(p) = pending.remove(&request_id) { let _ = p.reply.send(Err(AppError::new("TIMEOUT", "请求超时，可能已执行；请检查状态，不要自动重发"))); } }
                 if store.has_pending() { let _ = channel.send(json!({"type":"available","runtimeId":id})); }
             }
@@ -849,6 +879,27 @@ async fn actor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interactive_deadline_excludes_time_waiting_for_user() {
+        let start = Instant::now();
+        let (reply, _) = oneshot::channel();
+        let mut request = Pending {
+            reply,
+            deadline: start + Duration::from_secs(15),
+            kind: Kind::Mutate,
+            bridge_command: None,
+            bridge_error: None,
+            clears_text_queue: false,
+            may_wait_for_dialog: true,
+            paused_at: Some(start + Duration::from_secs(5)),
+        };
+        let response = start + Duration::from_secs(45);
+        assert!(!request.expired(response));
+        request.resume_deadline(response);
+        assert!(!request.expired(response + Duration::from_secs(9)));
+        assert!(request.expired(response + Duration::from_secs(10)));
+    }
     /// 失败尝试尚在退避时仍为 Busy；停止后的最终结果必须是取消而非失败。
     #[tokio::test]
     async fn stop_during_sse_retry_clears_transient_failure() {

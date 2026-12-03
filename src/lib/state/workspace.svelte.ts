@@ -406,6 +406,7 @@ export class Workspace {
   select(session: Desktop): void {
     // 折叠属于工作区导航偏好，切换独立会话不恢复它创建时的旧副本。
     session.expandedProjects = this.active.expandedProjects;
+    if (session !== this.active) this.active.cancelLoopPreset();
     this.active = session;
     this.sessions = [
       ...this.sessions.filter((item) => item !== session),
@@ -459,6 +460,7 @@ export class Workspace {
       return;
     }
     session ??= this.create();
+    session.cancelLoopPreset();
     session.project = project;
     session.newChatProject = project;
     session.models = previous.models;

@@ -11,7 +11,12 @@ import {
   type DraftSnapshot,
 } from '../attachments';
 import { textRanges, localTextParts } from '../text-presentation';
-import { parseBuiltin } from '../commands';
+import {
+  hasLoopPreset,
+  loopPresets,
+  opensLoopPreset,
+  parseBuiltin,
+} from '../commands';
 import { sessionPreview } from '../session-preview';
 import {
   thinkingLevels,
@@ -58,6 +63,32 @@ export interface SessionNavigation {
   stopForArchive(path: string): Promise<void>;
   archived(path: string): void;
 }
+type LoopPreset = {
+  stage: 'select' | 'editor';
+  mode?: 'steer' | 'followUp';
+  project: string;
+  runtime: string;
+  session?: string | null;
+  original: string;
+};
+type LoopGoalRecord = { id: string; text: string; after: string | null };
+
+function readLoopGoals(key: string): LoopGoalRecord[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(value)
+      ? value.filter(
+          (item) =>
+            typeof item?.id === 'string' &&
+            typeof item.text === 'string' &&
+            (item.after === null || typeof item.after === 'string'),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export class Desktop {
   /** 桌面身份早于 Pi 文件存在，排队转历史及恢复时继续沿用。 */
   desktopId = $state(crypto.randomUUID() as string);
@@ -168,10 +199,97 @@ export class Desktop {
   messages = $state<Message[]>([]);
   /** 宿主已接受、Pi 尚未产出权威用户消息时的首条本地展示。 */
   initialPending = $state<Message | null>(null);
+  private pendingLoopGoals = $state.raw<
+    { record: LoopGoalRecord; path?: string; generation: number }[]
+  >([]);
+  private loopGoalRevision = $state(0);
+  private loopGoals = $derived.by(() => {
+    void this.loopGoalRevision;
+    const path = this.snapshot.sessionFile;
+    return path ? readLoopGoals(this.loopGoalKey(path)) : [];
+  });
+  private loopGoalKey(path: string): string {
+    return `pi-desktop-loop-goals-v1:${this.sessionKey(path)}`;
+  }
+  private commitLoopGoals(): void {
+    const path = this.snapshot.sessionFile;
+    if (!path || !this.pendingLoopGoals.length) return;
+    const key = this.loopGoalKey(path);
+    const pending = this.pendingLoopGoals.filter((item) =>
+      item.path ? item.path === key : item.generation === this.generation,
+    );
+    if (!pending.length) return;
+    for (const item of pending) item.path = key;
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify([
+          ...readLoopGoals(key),
+          ...pending.map((item) => item.record),
+        ]),
+      );
+      this.pendingLoopGoals = this.pendingLoopGoals.filter(
+        (item) => !pending.includes(item),
+      );
+      this.loopGoalRevision++;
+    } catch {
+      // 存储不可用时仍在本次会话显示。
+      this.pendingLoopGoals = [...this.pendingLoopGoals];
+    }
+  }
+  private recordLoopGoal(record?: LoopGoalRecord): void {
+    if (!record) return;
+    const path = this.snapshot.sessionFile;
+    this.pendingLoopGoals = [
+      ...this.pendingLoopGoals,
+      {
+        record,
+        path: path ? this.loopGoalKey(path) : undefined,
+        generation: this.generation,
+      },
+    ];
+    this.commitLoopGoals();
+  }
   get transcriptMessages(): Message[] {
-    return this.initialPending && !this.messages.some((m) => m.role === 'user')
-      ? [this.initialPending, ...this.messages]
-      : this.messages;
+    const messages =
+      this.initialPending && !this.messages.some((m) => m.role === 'user')
+        ? [this.initialPending, ...this.messages]
+        : this.messages;
+    const path = this.snapshot.sessionFile;
+    const key = path ? this.loopGoalKey(path) : undefined;
+    const goals = [
+      ...this.loopGoals,
+      ...this.pendingLoopGoals
+        .filter((item) =>
+          item.path ? item.path === key : item.generation === this.generation,
+        )
+        .map((item) => item.record),
+    ];
+    if (!goals.length) return messages;
+    const after = new Map<string | null, Message[]>();
+    const ids = new Set(messages.map((message) => message.id));
+    for (const goal of goals) {
+      const anchor = goal.after && ids.has(goal.after) ? goal.after : null;
+      const rows = after.get(anchor) ?? [];
+      rows.push({
+        id: goal.id,
+        role: 'localLoopGoal',
+        text: goal.text,
+        thinking: '',
+        contentRef: null,
+        status: 'done',
+        name: null,
+      });
+      after.set(anchor, rows);
+    }
+    // 用真实消息定位桌面记录，避免影响 Pi 历史分页与消息操作。
+    return [
+      ...(after.get(null) ?? []),
+      ...messages.flatMap((message) => [
+        message,
+        ...(after.get(message.id) ?? []),
+      ]),
+    ];
   }
   /** 轮次变更独立于历史分页；会话恢复后按真实身份重新读取。 */
   turnChanges = $state<import('../types').TurnChanges[]>([]);
@@ -533,6 +651,60 @@ export class Desktop {
   levels = $state<string[]>([]);
   commands = $state<Command[]>([]);
   builtinRequest = $state<{ name: string; args: string } | null>(null);
+  private loopChoice = $state.raw<LoopPreset | null>(null);
+  private sendingLoopChoice = false;
+
+  get loopPreset(): LoopPreset | null {
+    const choice = this.loopChoice;
+    return choice && this.loopChoiceCurrent(choice) ? choice : null;
+  }
+
+  private loopChoiceCurrent(choice: LoopPreset): boolean {
+    return (
+      this.loopChoice === choice &&
+      !this.openingSession &&
+      choice.project === (this.newChatProject ?? this.project) &&
+      choice.runtime === this.runtimeId &&
+      choice.session === this.snapshot.sessionFile &&
+      hasLoopPreset(this.commands)
+    );
+  }
+
+  cancelLoopPreset(): void {
+    this.loopChoice = null;
+  }
+
+  async chooseLoopPreset(choice: LoopPreset, value?: string): Promise<void> {
+    if (!this.loopChoiceCurrent(choice) || this.sendingLoopChoice) return;
+    if (value === undefined) {
+      this.cancelLoopPreset();
+      return;
+    }
+    if (choice.stage === 'select' && value === loopPresets[1]) {
+      this.loopChoice = { ...choice, stage: 'editor' };
+      return;
+    }
+    const text =
+      choice.stage === 'editor'
+        ? value.trim() && `/loop custom ${value.trim()}`
+        : value === loopPresets[0]
+          ? '/loop tests'
+          : value === loopPresets[2]
+            ? '/loop self'
+            : '';
+    if (!text) return;
+    this.sendingLoopChoice = true;
+    try {
+      // 规范参数走原有发送与恢复路径，发送错误保留草稿和当前编辑框。
+      if (this.attachments.length)
+        throw new Error('请先移除附件，再提交循环命令。');
+      this.draft = text;
+      await this.send(choice.mode, { choice, text });
+      if (this.loopChoice === choice) this.cancelLoopPreset();
+    } finally {
+      this.sendingLoopChoice = false;
+    }
+  }
   private draftValue = $state('');
   private draftRevision = 0;
   get draft(): string {
@@ -874,7 +1046,15 @@ export class Desktop {
         edit.uncertain = true;
     }
   }
-  notice = $state('');
+  private noticeText = $state('');
+  noticeTone = $state<'info' | 'warning' | 'error'>('info');
+  get notice(): string {
+    return this.noticeText;
+  }
+  set notice(message: string) {
+    this.noticeText = message;
+    this.noticeTone = 'info';
+  }
   modelConfigPending = $state(false);
   modelConfigApplying = $state(false);
   modelConfigStatus = $state('');
@@ -926,6 +1106,7 @@ export class Desktop {
   extensions = $state<ExtensionRequest[]>([]);
   statuses = $state<Record<string, string>>({});
   widgets = $state<Record<string, string[]>>({});
+  widgetPlacements = $state<Record<string, 'aboveEditor' | 'belowEditor'>>({});
   /** 只隐藏已提交前完成的那份计划；原始扩展数据仍保留供重连和新计划使用。 */
   private hiddenPlan = $state('');
   private planRevision = 0;
@@ -1233,6 +1414,7 @@ export class Desktop {
       const parts = this.draftParts;
       this.setConnectionPhase('');
       this.snapshot = event.snapshot;
+      this.commitLoopGoals();
       this.project = event.project;
       this.connection = 'ready';
       this.newChatProject = null;
@@ -1340,6 +1522,7 @@ export class Desktop {
           }
           // reset 是会话边界，按事件顺序清理；不能在批次末尾保留旧会话 widget。
           if (event.type === 'reset') {
+            this.cancelLoopPreset();
             this.turnChanges = [];
             this.changesRequest++;
             this.queuedDrafts = [];
@@ -1347,6 +1530,7 @@ export class Desktop {
               clearTimeout(timer);
             this.extensionTimers.clear();
             this.widgets = {};
+            this.widgetPlacements = {};
             this.hiddenPlan = '';
             this.statuses = {};
             this.extensions = [];
@@ -1472,7 +1656,11 @@ export class Desktop {
       }
       return;
     }
-    if (request.method === 'notify') this.notice = request.message ?? '';
+    if (request.method === 'notify') {
+      this.notice = terminalText(request.message ?? '');
+      if (request.notifyType === 'warning' || request.notifyType === 'error')
+        this.noticeTone = request.notifyType;
+    }
     if (request.method === 'setStatus' && request.statusKey)
       this.statuses[request.statusKey] = terminalText(request.statusText ?? '');
     if (request.method === 'setWidget' && request.widgetKey) {
@@ -1489,7 +1677,16 @@ export class Desktop {
         completedPlan(lines) !== this.hiddenPlan
       )
         this.hiddenPlan = '';
-      this.widgets[request.widgetKey] = lines;
+      if (lines.length) {
+        this.widgets[request.widgetKey] = lines;
+        this.widgetPlacements[request.widgetKey] =
+          request.widgetPlacement === 'belowEditor'
+            ? 'belowEditor'
+            : 'aboveEditor';
+      } else {
+        delete this.widgets[request.widgetKey];
+        delete this.widgetPlacements[request.widgetKey];
+      }
     }
     if (request.method === 'setTitle')
       this.currentSessionTitle = request.title || '';
@@ -1577,8 +1774,11 @@ export class Desktop {
     } else this.modelsError = errorMessage(results[0].reason);
     if (results[1].status === 'fulfilled')
       this.levels = results[1].value.levels ?? [];
-    if (results[2].status === 'fulfilled')
-      this.commands = results[2].value.commands ?? [];
+    this.commands =
+      results[2].status === 'fulfilled'
+        ? (results[2].value.commands ?? [])
+        : [];
+    if (this.loopChoice && !this.loopPreset) this.cancelLoopPreset();
   }
   /** 状态以 Pi 查询结果为准，不能从 accepted 或 agent_end 推断完成。 */
   async syncState(): Promise<void> {
@@ -1586,6 +1786,7 @@ export class Desktop {
     const snapshot = await this.action<Snapshot>({ type: 'state' });
     if (generation === this.generation) {
       this.snapshot = snapshot;
+      this.commitLoopGoals();
       await this.refreshChanges();
     }
   }
@@ -1896,7 +2097,7 @@ export class Desktop {
     }
   }
   /** 初始提示词先进入宿主队列，获得名额后才分配进程；附件只在内存保留。 */
-  private async submitDraft(): Promise<void> {
+  private async submitDraft(loopGoal?: LoopGoalRecord): Promise<void> {
     if (this.submitting || this.openingSession) return;
     const draft = this.draftSnapshot();
     const {
@@ -1969,19 +2170,20 @@ export class Desktop {
       this.initialSubmission = undefined;
       this.runtimeId = result.runtimeId;
       // 回执只证明宿主已接收任务；Pi 的消息会在初始化后替换本地展示。
-      this.initialPending = this.messages.some((m) => m.role === 'user')
-        ? null
-        : {
-            id: `accepted-${submissionId}`,
-            textParts: localTextParts(submittedParts, text, files, fileStart),
-            role: 'user',
-            text,
-            thinking: '',
-            images,
-            contentRef: null,
-            status: 'done',
-            name: null,
-          };
+      this.initialPending =
+        loopGoal || this.messages.some((m) => m.role === 'user')
+          ? null
+          : {
+              id: `accepted-${submissionId}`,
+              textParts: localTextParts(submittedParts, text, files, fileStart),
+              role: 'user',
+              text,
+              thinking: '',
+              images,
+              contentRef: null,
+              status: 'done',
+              name: null,
+            };
       const remainingParts = this.draftParts;
       const clearSubmitted =
         this.draftRevision === submittedRevision && this.draft === draft.text;
@@ -1994,6 +2196,7 @@ export class Desktop {
         state: 'queued',
         position: 0,
       };
+      this.recordLoopGoal(loopGoal);
       this.taskInput = draft;
       this.sidebarPreview ||= sessionPreview(text);
       this.lastSentAt = new Date().toISOString();
@@ -2011,7 +2214,19 @@ export class Desktop {
     }
   }
   /** 发送接受前保留原草稿，超时绝不自动重发；用户消息由 Pi 权威事件插入。 */
-  async send(mode?: 'steer' | 'followUp'): Promise<void> {
+  async send(
+    mode?: 'steer' | 'followUp',
+    loopSelection?: { choice: LoopPreset; text: string },
+  ): Promise<void> {
+    if (!loopSelection && this.loopPreset) return;
+    const validateLoopSelection = () => {
+      if (
+        loopSelection &&
+        (!this.loopChoiceCurrent(loopSelection.choice) ||
+          this.draft !== loopSelection.text)
+      )
+        throw new Error('会话或命令来源已变更，请重新提交。');
+    };
     // 预热把草稿绑定到会话前不能落入 submitDraft，否则会另建实例并重复提交。
     if (this.preparing && this.navigation) await this.navigation.ensure();
     if (this.preparationRequested && this.connection === 'failed')
@@ -2020,13 +2235,47 @@ export class Desktop {
       throw new Error(`模型目录尚未加载成功：${this.modelsError}`);
     if (this.messageEdit)
       throw new Error('正在编辑历史消息，请先发送或取消编辑。');
+    validateLoopSelection();
+    if (
+      !loopSelection &&
+      !this.submitting &&
+      !this.waitingToSend &&
+      !this.openingSession &&
+      this.task?.state !== 'queued' &&
+      hasLoopPreset(this.commands) &&
+      opensLoopPreset(this.draft)
+    ) {
+      if (this.attachments.length)
+        throw new Error('附件不能与斜杠命令一起发送。');
+      this.loopChoice = {
+        stage: 'select',
+        mode,
+        project: this.newChatProject ?? this.project,
+        runtime: this.runtimeId,
+        session: this.snapshot.sessionFile,
+        original: this.draft,
+      };
+      return;
+    }
+    const original = loopSelection?.choice.original.trim() ?? '';
+    const loopGoal: LoopGoalRecord | undefined = /^\/loop\s+goal\s+\S/i.test(
+      original,
+    )
+      ? {
+          id: `local-loop-goal-${crypto.randomUUID()}`,
+          text: original,
+          after:
+            this.messages.filter((message) => !message.delivery).at(-1)?.id ??
+            null,
+        }
+      : undefined;
     if (
       this.navigation &&
       this.newChatProject !== null &&
       (this.draft.trim() || this.attachments.length) &&
       !parseBuiltin(this.draft)
     ) {
-      await this.submitDraft();
+      await this.submitDraft(loopGoal);
       return;
     }
     if (
@@ -2042,6 +2291,7 @@ export class Desktop {
         this.waitingToSend = false;
       }
     }
+    validateLoopSelection();
     if (this.task?.state === 'queued')
       throw new Error('此会话正在排队，请等待开始或取消排队。');
     if (
@@ -2160,6 +2410,7 @@ export class Desktop {
       !this.snapshot.model.input.includes('image')
     )
       throw new Error('当前模型不支持图片输入，请切换到支持图片的模型。');
+    validateLoopSelection();
     const ranges = textRanges(submittedParts, text, files, fileStart);
     const sessionFile = this.snapshot.sessionFile;
     const generation = this.generation;
@@ -2196,7 +2447,10 @@ export class Desktop {
     const submittedDraftRevision = this.draftRevision;
     this.submitting = true;
     try {
-      const result = await this.action<{ desktopTask?: string }>({
+      const result = await this.action<{
+        desktopTask?: string;
+        disposition?: string;
+      }>({
         type: 'prompt',
         message: text,
         ...(ranges ? { textParts: ranges } : {}),
@@ -2221,6 +2475,16 @@ export class Desktop {
         this.taskInput = draft;
         this.navigation?.changed();
       }
+      const handled = result?.disposition === 'handled';
+      // 扩展命令即时执行，不能留下排队占位或覆盖插件通知。
+      if (handled && pendingId) {
+        this.queuedDrafts = this.queuedDrafts.filter(
+          (item) => item.id !== pendingId,
+        );
+        this.messages = this.messages.filter(
+          (message) => message.id !== pendingId,
+        );
+      }
       // 迟到的提交结果不能把新会话的阅读位置拉到底部。
       if (
         generation === this.generation &&
@@ -2228,6 +2492,7 @@ export class Desktop {
         this.newChatProject === null &&
         !this.openingSession
       ) {
+        this.recordLoopGoal(loopGoal);
         this.sentMessageRevision++;
         if (finishedPlan && this.planRevision === previousPlanRevision)
           this.hiddenPlan = finishedPlan;
@@ -2245,7 +2510,12 @@ export class Desktop {
         this.draft = '';
       const sent = new Set(draft.attachments.map((item) => item.id));
       this.attachments = this.attachments.filter((item) => !sent.has(item.id));
-      if (delivery && this.run !== 'aborting' && this.run !== 'compacting')
+      if (
+        delivery &&
+        !handled &&
+        this.run !== 'aborting' &&
+        this.run !== 'compacting'
+      )
         this.notice =
           delivery === 'steer'
             ? '引导消息已提交'

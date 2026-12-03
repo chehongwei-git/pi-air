@@ -344,6 +344,10 @@
     ),
   );
   let searching = $derived(value.length > 1);
+  function packageSource(command: Command): string {
+    const source = command.sourceInfo?.source;
+    return source?.startsWith('npm:') ? `${source} · ` : '';
+  }
   function selectCategory(group: CommandCategory | '全部'): void {
     category = group;
     selected = 0;
@@ -357,6 +361,7 @@
             .includes(query.toLowerCase()),
         )
       : !disabled &&
+          !submitting &&
           value.startsWith('/') &&
           !/\s/.test(value) &&
           dismissed !== value
@@ -624,6 +629,8 @@
           ><small
             >{'argumentHint' in command && command.argumentHint
               ? `${command.argumentHint} · `
+              : ''}{!menu && 'source' in command
+              ? packageSource(command as Command)
               : ''}{command.description ??
               ('source' in command ? command.source : '')}</small
           ></button

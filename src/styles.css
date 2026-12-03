@@ -1351,10 +1351,14 @@ button svg {
   padding: 6px 5px;
 }
 .widget {
+  margin: 0;
+  padding: 4px 5px;
   font-size: 12px;
   color: var(--muted);
   max-height: 100px;
   overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .recovered-drafts {
   font-size: 12px;

@@ -5,6 +5,7 @@
   import type { Desktop } from '../state/desktop.svelte';
   import type { Action } from '../types';
   import { errorMessage } from '../client';
+  import { hasLoopPreset } from '../commands';
 
   let {
     desktop,
@@ -101,6 +102,14 @@
   );
   function open(name: string): boolean {
     if (desktop.messageEdit) return true;
+    if (
+      name === 'loop' &&
+      desktop.draft === '/loop' &&
+      hasLoopPreset(desktop.commands)
+    ) {
+      onsend();
+      return true;
+    }
     if (
       !['settings', 'model', 'thinking', 'resume', 'fork', 'tree'].includes(
         name,
@@ -355,6 +364,7 @@
       (desktop.connection === 'failed' || !!desktop.modelsError))}
   running={desktop.run !== 'idle'}
   submitting={!!desktop.messageEdit ||
+    !!desktop.loopPreset ||
     desktop.submitting ||
     desktop.waitingToSend ||
     modelChanging ||

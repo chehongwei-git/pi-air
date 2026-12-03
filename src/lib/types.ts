@@ -262,6 +262,7 @@ export interface Command {
   description?: string;
   source: string;
   argumentHint?: string;
+  sourceInfo?: { source: string; scope?: string; path?: string };
 }
 /** 目录只传摘要，不携带正文或图片引用。 */
 export interface BookmarkPage {
@@ -317,12 +318,15 @@ export interface ExtensionRequest {
   options?: string[];
   defaultValue?: string;
   prefill?: string;
+  placeholder?: string;
+  notifyType?: 'info' | 'warning' | 'error';
   text?: string;
   timeout?: number;
   statusKey?: string;
   statusText?: string;
   widgetKey?: string;
   widgetLines?: string[];
+  widgetPlacement?: 'aboveEditor' | 'belowEditor';
 }
 export type AppEvent =
   | { type: 'message'; message: Message }

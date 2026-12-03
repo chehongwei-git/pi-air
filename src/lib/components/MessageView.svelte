@@ -176,7 +176,10 @@
   class:tool={message.role === 'toolResult'}
   class:summary={message.role === 'compactionSummary'}
 >
-  {#if message.role === 'toolResult'}
+  {#if message.role === 'localLoopGoal'}
+    <div class="summary-label">循环目标（本机记录）</div>
+    <div class="user-plain-text loop-goal-command">{message.text}</div>
+  {:else if message.role === 'toolResult'}
     <ToolMessage
       {message}
       views={toolViews}

@@ -5,9 +5,43 @@ import {
   parseBuiltin,
   categorizedCommands,
   commandCategory,
+  hasLoopPreset,
+  opensLoopPreset,
 } from './commands';
 
 describe('Pi slash commands', () => {
+  it('routes only the known loop extension and mirrors its argument dispatch', () => {
+    const loop = {
+      name: 'loop',
+      source: 'extension',
+      sourceInfo: { source: 'npm:pi-agent-extensions' },
+    };
+    expect(hasLoopPreset([loop])).toBe(true);
+    expect(hasLoopPreset([])).toBe(false);
+    expect(hasLoopPreset([{ ...loop, sourceInfo: undefined }])).toBe(false);
+    expect(
+      hasLoopPreset([
+        { ...loop, sourceInfo: { source: 'npm:pi-agent-loop' } },
+        loop,
+      ]),
+    ).toBe(false);
+    for (const text of [
+      '/loop',
+      '/loop goal 你好',
+      '/loop custom ',
+      '/loop invalid',
+    ])
+      expect(opensLoopPreset(text)).toBe(true);
+    for (const text of [
+      '/loop tests',
+      '/loop SELF',
+      '/loop custom a\nb',
+      '/loop-other',
+      ' /loop',
+      '/loop	goal',
+    ])
+      expect(opensLoopPreset(text)).toBe(false);
+  });
   it('includes all 24 Pi builtins and preserves discovered resources without duplicate names', () => {
     expect(builtinCommands.map((command) => command.name)).toEqual([
       'settings',

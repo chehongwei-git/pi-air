@@ -135,6 +135,30 @@ export function commandSupport(
   return '';
 }
 
+/** 与当前 pi-agent-extensions 的参数分支一致，按 RPC 提供的准确来源启用。 */
+export function hasLoopPreset(commands: Command[]): boolean {
+  const loop = commands.find((command) => command.name === 'loop');
+  return (
+    loop?.source === 'extension' &&
+    loop.sourceInfo?.source === 'npm:pi-agent-extensions'
+  );
+}
+
+export function opensLoopPreset(text: string): boolean {
+  const match = /^\/loop(?: ([\s\S]*))?$/.exec(text.trimEnd());
+  if (!match) return false;
+  const [mode, ...args] = (match[1] ?? '').trim().toLowerCase().split(/\s+/);
+  return (
+    mode !== 'tests' && mode !== 'self' && (mode !== 'custom' || !args.length)
+  );
+}
+
+export const loopPresets = [
+  'Until tests pass',
+  'Until custom condition',
+  'Self driven (agent decides)',
+] as const;
+
 export function parseBuiltin(
   text: string,
 ): { name: string; args: string } | undefined {

@@ -652,6 +652,298 @@ test('closing an inline plan choice sends cancellation with its original ID', as
     .toBe(1);
 });
 
+test('RPC extensions show ordered widgets, notification severity and keyboard choices', async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: '消息输入' });
+  await expect(input).toBeEnabled();
+  await input.fill('保留本地草稿');
+  await page.evaluate(() => {
+    const extension = (request: unknown) => ({ type: 'extension', request });
+    (window as any).emitEvents([
+      extension({
+        id: 'widget-1',
+        method: 'setWidget',
+        widgetKey: 'loop',
+        widgetLines: ['Loop active (turn 2)'],
+      }),
+      extension({
+        id: 'widget-2',
+        method: 'setWidget',
+        widgetKey: 'footer',
+        widgetLines: ['Plugin footer'],
+        widgetPlacement: 'belowEditor',
+      }),
+      extension({
+        id: 'warning-1',
+        method: 'notify',
+        notifyType: 'warning',
+        message: 'Loop warning',
+      }),
+      extension({
+        id: 'select-1',
+        method: 'select',
+        title: 'Choose mode',
+        options: ['First', 'Second'],
+      }),
+    ]);
+  });
+  const top = page.getByText('Loop active (turn 2)', { exact: true });
+  const bottom = page.getByText('Plugin footer', { exact: true });
+  await expect(top).toBeVisible();
+  await expect(bottom).toBeVisible();
+  expect((await top.boundingBox())!.y).toBeLessThan(
+    (await input.boundingBox())!.y,
+  );
+  expect((await bottom.boundingBox())!.y).toBeGreaterThan(
+    (await input.boundingBox())!.y,
+  );
+  const feedback = page.getByRole('button', { name: '查看消息提示' });
+  await expect(feedback).toContainText('Loop warning');
+  await feedback.click();
+  await expect(page.getByRole('group', { name: '扩展提醒' })).toContainText(
+    'Loop warning',
+  );
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  const choice = page.getByRole('region', { name: 'Choose mode' });
+  await choice.getByRole('button', { name: 'First' }).press('ArrowDown');
+  const second = choice.getByRole('button', { name: 'Second' });
+  await expect(second).toBeFocused();
+  await second.press('Enter');
+  await expect(choice).toHaveCount(0);
+  await expect(input).toHaveValue('保留本地草稿');
+  expect(
+    await page.evaluate(() =>
+      (window as any).ipcCalls
+        .filter((call: any) => call.action?.type === 'extension_response')
+        .map((call: any) => [call.action.id, call.action.value]),
+    ),
+  ).toEqual([['select-1', { value: 'Second' }]]);
+  await page.evaluate(() =>
+    (window as any).emitEvents([
+      {
+        type: 'extension',
+        request: { id: 'widget-clear', method: 'setWidget', widgetKey: 'loop' },
+      },
+      {
+        type: 'extension',
+        request: {
+          id: 'error-1',
+          method: 'notify',
+          notifyType: 'error',
+          message: 'Loop error',
+        },
+      },
+    ]),
+  );
+  await expect(top).toHaveCount(0);
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Loop error' }),
+  ).toBeVisible();
+});
+
+const loopCommand = {
+  name: 'loop',
+  source: 'extension',
+  description: 'Start a follow-up loop',
+  sourceInfo: { source: 'npm:pi-agent-extensions' },
+};
+
+for (const [inputText, preset, expected] of [
+  ['/loop', 'Until tests pass', '/loop tests'],
+  ['/loop goal 你好', 'Self driven (agent decides)', '/loop self'],
+] as const) {
+  test(`loop preset dispatches once for ${inputText}`, async ({ page }) => {
+    await page.addInitScript((command) => {
+      (window as any).bridgeCommands = [command];
+    }, loopCommand);
+    await mock(page);
+    await page.goto('/');
+    const input = page.getByRole('textbox', { name: '消息输入' });
+    await expect(input).toBeEnabled();
+    await input.fill(inputText);
+    await input.press('Enter');
+    const menu = page.getByRole('region', { name: 'Select a loop preset' });
+    const options = menu
+      .getByRole('button')
+      .filter({ hasText: /Until|Self driven/ });
+    await expect(options).toHaveText([
+      'Until tests pass',
+      'Until custom condition',
+      'Self driven (agent decides)',
+    ]);
+    const commands = () =>
+      page.evaluate(() =>
+        (window as any).ipcCalls
+          .filter(
+            (c: any) =>
+              c.action?.type === 'prompt' ||
+              c.action?.type === 'extension_response',
+          )
+          .map((c: any) => c.action.message ?? c.action.type),
+      );
+    expect(await commands()).toEqual([]);
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(input).toBeFocused();
+    expect(await commands()).toEqual([]);
+    await input.press('Enter');
+    if (preset.startsWith('Self')) {
+      await page.keyboard.press('ArrowUp');
+      await expect(menu.getByRole('button', { name: preset })).toBeFocused();
+      await page.keyboard.press('Enter');
+    } else await menu.getByRole('button', { name: preset }).click();
+    await expect(menu).toHaveCount(0);
+    await expect.poll(commands).toEqual([expected]);
+    if (inputText.startsWith('/loop goal')) {
+      const goal = page.locator('.loop-goal-command');
+      await expect(goal).toHaveText(inputText);
+      await page.reload();
+      await expect(goal).toHaveText(inputText);
+      expect(await commands()).toEqual([]);
+    }
+  });
+}
+
+test('loop condition editor preserves retry content and submits the first message in a new session', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 740 });
+  await page.addInitScript((command) => {
+    (window as any).bridgeCommands = [command];
+    localStorage.setItem('mock-settings', JSON.stringify({ theme: 'dark' }));
+  }, loopCommand);
+  await mock(page, 2, true);
+  await page.goto('/');
+  const recent = page.getByRole('region', { name: '最近', exact: true });
+  await recent.locator('.history-item').filter({ hasText: '修复登录' }).click();
+  await page.getByRole('button', { name: '展开侧栏', exact: true }).click();
+  await page
+    .getByRole('button', { name: '在 C:/work/beta 中新建会话', exact: true })
+    .click();
+  await expect(page.getByText('已连接', { exact: true })).toBeAttached();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: '收起侧栏', exact: true })
+    .click();
+  const input = page.getByRole('textbox', { name: '消息输入' });
+  const editor = page.getByRole('region', {
+    name: 'Enter loop breakout condition:',
+  });
+  const goal = page
+    .locator('.loop-goal-command')
+    .filter({ hasText: '/loop goal 你好' });
+  const open = async () => {
+    await input.fill('/loop goal 你好');
+    await page.getByRole('button', { name: '发送消息' }).click();
+    await page.getByRole('button', { name: 'Until custom condition' }).click();
+  };
+  const commands = () =>
+    page.evaluate(() =>
+      (window as any).ipcCalls
+        .filter((c: any) => c.action?.type === 'prompt')
+        .map((c: any) => c.action.message),
+    );
+  await open();
+  const condition = editor.getByRole('textbox', { name: '输入内容' });
+  await expect(condition).toBeFocused();
+  await expect(condition).toHaveValue('');
+  await expect(editor.getByRole('button', { name: '提交' })).toBeDisabled();
+  await condition.press('Escape');
+  await expect(input).toBeFocused();
+  expect(await commands()).toEqual([]);
+  await expect(goal).toHaveCount(0);
+  await open();
+  await condition.fill('检查一\n检查二');
+  await page.evaluate(() => {
+    (window as any).failPrompt = true;
+  });
+  await editor.getByRole('button', { name: '提交' }).click();
+  await expect(editor.getByRole('alert')).toContainText('模拟发送失败');
+  await expect(condition).toHaveValue('检查一\n检查二');
+  await expect(goal).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as any).failPrompt = false;
+  });
+  await editor.getByRole('button', { name: '提交' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(goal).toHaveText('/loop goal 你好');
+  await expect
+    .poll(commands)
+    .toEqual(['/loop custom 检查一\n检查二', '/loop custom 检查一\n检查二']);
+});
+
+for (const source of ['npm:pi-agent-loop', undefined] as const) {
+  test(`loop remains a normal RPC command for source ${source}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((source) => {
+      (window as any).bridgeCommands = [
+        {
+          name: 'loop',
+          source: 'extension',
+          sourceInfo: source ? { source } : undefined,
+        },
+      ];
+    }, source);
+    await mock(page);
+    await page.goto('/');
+    const input = page.getByRole('textbox', { name: '消息输入' });
+    await expect(input).toBeEnabled();
+    await input.fill('/loop goal 你好');
+    await input.press('Enter');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as any).ipcCalls
+            .filter((c: any) => c.action?.type === 'prompt')
+            .map((c: any) => c.action.message),
+        ),
+      )
+      .toEqual(['/loop goal 你好']);
+    await expect(
+      page.getByRole('region', { name: 'Select a loop preset' }),
+    ).toHaveCount(0);
+  });
+}
+
+test('loop cancellation on session switch and explicit arguments keep normal dispatch', async ({
+  page,
+}) => {
+  await page.addInitScript((command) => {
+    (window as any).bridgeCommands = [command];
+  }, loopCommand);
+  await mock(page, 2, true);
+  await page.goto('/');
+  const recent = page.getByRole('region', { name: '最近', exact: true });
+  const input = page.getByRole('textbox', { name: '消息输入' });
+  await recent.locator('.history-item').filter({ hasText: '修复登录' }).click();
+  await expect(input).toBeEnabled();
+  await input.fill('/loop goal 你好');
+  await input.press('Enter');
+  const menu = page.getByRole('region', { name: 'Select a loop preset' });
+  await expect(menu).toBeVisible();
+  await recent.locator('.history-item').filter({ hasText: '添加测试' }).click();
+  await expect(menu).toHaveCount(0);
+  const commands = () =>
+    page.evaluate(() =>
+      (window as any).ipcCalls
+        .filter((c: any) => c.action?.type === 'prompt')
+        .map((c: any) => c.action.message),
+    );
+  expect(await commands()).toEqual([]);
+  await recent.locator('.history-item').filter({ hasText: '修复登录' }).click();
+  await expect(input).toHaveValue('/loop goal 你好');
+  await expect(menu).toHaveCount(0);
+  await input.fill('/loop custom 验证结果');
+  await input.press('Enter');
+  await expect.poll(commands).toEqual(['/loop custom 验证结果']);
+  await expect(menu).toHaveCount(0);
+});
+
 test('inline plan execution preserves the original selection value', async ({
   page,
 }) => {
