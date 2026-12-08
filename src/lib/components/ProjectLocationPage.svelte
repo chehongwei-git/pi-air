@@ -331,12 +331,6 @@
                   <dd>
                     {preview.alias ?? preview.target.split(/[\\/]/).at(-1)}
                   </dd>
-                  <dt>默认模型</dt>
-                  <dd>
-                    {preview.model
-                      ? `${preview.model.provider} / ${preview.model.model} · ${preview.model.thinkingLevel}`
-                      : '沿用默认设置'}
-                  </dd>
                   <dt>归档状态</dt>
                   <dd>{preview.archived ? '保持归档' : '在侧栏显示'}</dd>
                 </dl>

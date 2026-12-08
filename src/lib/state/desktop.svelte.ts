@@ -798,7 +798,7 @@ export class Desktop {
     );
   }
   private stageModel(key: string, thinking: string): void {
-    const model = this.modelByKeyString(key);
+    const model = this.models.find((m) => `${m.provider}/${m.id}` === key);
     if (!model) throw new Error('所选模型已不可用，请重新选择模型。');
     this.pendingSelection = {
       session: this.snapshot.sessionFile,
@@ -822,50 +822,14 @@ export class Desktop {
         selection.session !== this.snapshot.sessionFile
       )
         throw new Error('会话已切换，请返回原会话后重新发送。');
-      if (!this.navigation) await this.rememberProjectModel(this.project);
       if (this.pendingSelection === selection) this.pendingSelection = null;
     } finally {
       this.submitting = false;
     }
   }
-  /** 工作区新建入口显式继承显示值，避免项目旧偏好覆盖来源会话的选择。 */
-  initializeDraftModel(model: Model | undefined, thinking: string): void {
-    this.newChatModel = model ? `${model.provider}/${model.id}` : null;
-    this.newChatThinking = thinking;
-  }
   private clearDraftModel(): void {
     this.newChatModel = null;
     this.newChatThinking = undefined;
-  }
-  /**
-   * 无保存偏好且模型仍在目录中时，返回当前显示的模型与强度。
-   * 目录未就绪或模型已删除时不沿用，退回 Pi 默认值，避免把不可用模型带入发送。
-   */
-  private carriedModel(
-    project: string,
-  ): { key: string; thinking: string } | null {
-    if (this.projectModel(project)) return null;
-    const model = this.selectedModel;
-    if (
-      !model ||
-      !this.models.some(
-        (item) => item.provider === model.provider && item.id === model.id,
-      )
-    )
-      return null;
-    return {
-      key: `${model.provider}/${model.id}`,
-      thinking: this.selectedThinking,
-    };
-  }
-  /** 目标项目已有偏好时交给项目偏好；否则沿用切换前显示的模型，避免首次发送后回落 Pi 默认值。 */
-  private captureDraftModel(project: string): void {
-    // 先读取当前显示值再清理旧草稿选择，否则会读到清空后的快照默认值。
-    const carried = this.carriedModel(project);
-    this.clearDraftModel();
-    if (!carried) return;
-    this.newChatModel = carried.key;
-    this.newChatThinking = carried.thinking;
   }
   /** 工作区新对话自动准备 Pi；独立适配器仍可只创建本地草稿。 */
   prepareNewChat(project = this.project, preserveDraft = false): void {
@@ -883,7 +847,7 @@ export class Desktop {
     const changed =
       this.newChatProject === null ||
       this.projectKey(this.newChatProject) !== this.projectKey(project);
-    if (changed) this.captureDraftModel(project);
+    if (changed) this.clearDraftModel();
     this.newChatProject = project;
     this.draft = preserveDraft
       ? text
@@ -939,7 +903,7 @@ export class Desktop {
     // 已移动会话树时，取消编辑后必须展示实际活动分支。
     edit.busy = true;
     try {
-      await this.refreshCommandSession(false);
+      await this.refreshCommandSession();
       this.messageEdit = null;
     } catch (cause) {
       edit.error = errorMessage(cause);
@@ -1024,7 +988,7 @@ export class Desktop {
       this.messageEdit = null;
       this.sentMessageRevision++;
       this.lastSentAt = new Date().toISOString();
-      await this.refreshCommandSession(false);
+      await this.refreshCommandSession();
       this.navigation?.changed();
     } catch (cause) {
       if (this.messageEdit === edit) {
@@ -1353,12 +1317,6 @@ export class Desktop {
         this.refreshStats(),
         this.refreshChanges(),
       ]);
-      // restoreHistory 在暂存区补齐已读窗口，完成后一次提交。
-      if (
-        generation === this.generation &&
-        (!this.navigation || !this.snapshot.sessionFile)
-      )
-        await this.applyProjectModel();
     } catch (error) {
       if (generation === this.generation) {
         this.connection = 'failed';
@@ -1863,7 +1821,6 @@ export class Desktop {
       this.clearDraftModel();
       this.draft = this.drafts.get(this.draftKey()) ?? '';
       this.restoreAttachmentDraft();
-      await this.applyProjectModel();
       return;
     }
     this.openingSession = {
@@ -1886,17 +1843,11 @@ export class Desktop {
       return;
     }
     if (this.openingSession) return;
-    // 直接新建（如 /new）没有草稿页，仍需沿用新建前显示的模型与强度。
-    // 草稿首次发送路径由 send() 负责，这里不重复捕获。
-    const carried =
-      this.newChatProject === null ? this.carriedModel(project) : null;
     this.openingSession = { path: '', title: '新对话' };
     try {
       if (this.connectionTask) await this.connectionTask;
       if (this.connection !== 'ready') await this.connect(project);
       else if (!(await this.switchSession(undefined, project))) return;
-      if (carried && this.connection === 'ready')
-        await this.applyCarriedModel(carried.key, carried.thinking);
     } finally {
       this.openingSession = null;
     }
@@ -2119,7 +2070,7 @@ export class Desktop {
       images.map((image) => image.id),
       model?.provider,
       model?.id,
-      this.selectedThinking,
+      this.draftThinking,
     ]);
     if (this.initialSubmission?.fingerprint !== fingerprint)
       this.initialSubmission = { id: crypto.randomUUID(), fingerprint };
@@ -2154,7 +2105,7 @@ export class Desktop {
               : {}),
           },
           model ? [model.provider, model.id] : undefined,
-          this.selectedThinking,
+          this.draftThinking,
           (event) => this.receive(event, generation),
         );
       } catch (error) {
@@ -2371,10 +2322,6 @@ export class Desktop {
       return;
     }
     if (this.newChatProject !== null) {
-      // 创建真实会话也会恢复默认强度，在创建前保留输入区的最终选择。
-      // 已捕获的显示值优先，仅在缺省时补当前快照强度。
-      if (this.newChatModel && this.newChatThinking === undefined)
-        this.newChatThinking = this.snapshot.thinkingLevel ?? 'off';
       const project = this.newChatProject;
       try {
         await this.newSession(project);
@@ -2387,17 +2334,14 @@ export class Desktop {
       if (this.newChatProject !== null || this.connection !== 'ready') return;
       this.draft = draft.text;
     }
-    if (this.newChatModel) {
-      // 项目偏好优先于草稿沿用的选择；应用失败时保留选择，重试不再创建会话。
-      await this.applyCarriedModel(this.newChatModel, this.newChatThinking);
+    if (this.newChatModel || this.newChatThinking !== undefined) {
+      // 显式选择应用失败时保留草稿，重试无需再创建会话。
+      if (this.newChatModel)
+        await this.applyModel(this.newChatModel, this.newChatThinking);
+      else if (this.newChatThinking !== this.snapshot.thinkingLevel)
+        await this.setThinking(this.newChatThinking!);
       this.clearDraftModel();
     }
-    if (
-      !this.navigation &&
-      this.projectModel(this.project) &&
-      this.run === 'idle'
-    )
-      await this.applyProjectModel();
     if (this.hasPendingModel) await this.applyPendingSelection();
     if (images.length && this.modelConfigPending) {
       await this.applyModelConfig();
@@ -2535,7 +2479,7 @@ export class Desktop {
     }
   }
   /** 分支与压缩改变 Pi 的历史，先使宿主投影失效，再按权威历史恢复。 */
-  async refreshCommandSession(applyProjectModel = true): Promise<void> {
+  async refreshCommandSession(): Promise<void> {
     await this.drain();
     this.toolViews = {};
     this.accessed.clear();
@@ -2548,7 +2492,6 @@ export class Desktop {
       this.refreshSessions(),
       this.refreshStats(),
     ]);
-    if (applyProjectModel) await this.applyProjectModel();
   }
   /** 计划命令直接走 RPC，保留当前草稿和图片；只接受空闲状态下的显式操作。 */
   async planAction(action: 'continue' | 'stop'): Promise<void> {
@@ -2693,7 +2636,6 @@ export class Desktop {
     ]);
     this.draft = this.drafts.get(this.draftKey()) ?? '';
     this.restoreAttachmentDraft();
-    await this.applyProjectModel();
     if (this.projectKey(previousProject) !== this.projectKey(this.project)) {
       this.settings.recentProjects = [
         this.project,
@@ -2734,110 +2676,34 @@ export class Desktop {
     await this.syncState();
     await this.refreshSessions();
   }
-  /** 项目偏好按规范化目录隔离；新对话草稿以其目标目录为准。 */
-  private projectModel(project = this.newChatProject ?? this.project) {
-    return this.settings.projectModels?.find(
-      (item) => this.projectKey(item.project) === this.projectKey(project),
-    );
-  }
-  /** 目录中精确匹配；偏好引用的模型可能已从配置移除，按原键展示以便提示。 */
-  private modelByKey(provider: string, id: string): Model {
-    return (
-      this.models.find(
-        (model) => model.provider === provider && model.id === id,
-      ) ?? { provider, id, name: id }
-    );
-  }
-  /** 草稿选择以 key 保存，目录刷新后仍可显示；未命中时按首个斜杠拆分。 */
-  private modelByKeyString(key: string): Model | undefined {
-    const exact = this.models.find(
-      (model) => `${model.provider}/${model.id}` === key,
-    );
-    if (exact) return exact;
+  /** 草稿仅携带本次显式选择，默认模型由 Pi 创建会话时解析。 */
+  get draftModel(): Model | undefined {
+    const key = this.newChatModel;
+    if (!key) return undefined;
+    const model = this.models.find((m) => `${m.provider}/${m.id}` === key);
+    if (model) return model;
+    // 保留失效的显式选择，让发送时报告错误，而不是悄悄切到默认模型。
     const slash = key.indexOf('/');
-    if (slash <= 0) return undefined;
-    return this.modelByKey(key.slice(0, slash), key.slice(slash + 1));
+    const id = key.slice(slash + 1);
+    return { provider: key.slice(0, slash), id, name: id };
   }
-  /**
-   * 跨项目本地草稿显示其项目偏好，后台会话仍在原项目。
-   * 无偏好时优先显示草稿沿用/显式选择，否则显示当前连接会话的模型。
-   */
+  get draftThinking(): string | undefined {
+    return this.newChatThinking;
+  }
   get selectedModel(): Model | undefined {
-    if (this.hasPendingModel)
-      return this.modelByKeyString(this.pendingSelection!.key);
-    const preference =
-      !this.navigation || this.newChatProject !== null
-        ? this.projectModel()
-        : undefined;
-    if (this.newChatProject !== null && this.newChatModel)
-      return this.modelByKeyString(this.newChatModel);
-    if (preference)
-      return this.modelByKey(preference.provider, preference.model);
-
-    return this.snapshot.model;
+    if (this.hasPendingModel) {
+      const key = this.pendingSelection!.key;
+      return this.models.find((m) => `${m.provider}/${m.id}` === key);
+    }
+    return this.newChatProject !== null ? this.draftModel : this.snapshot.model;
   }
   get selectedThinking(): string {
     if (this.hasPendingModel) return this.pendingSelection!.thinking;
-    if (
-      this.navigation &&
-      this.newChatProject !== null &&
-      this.newChatThinking !== undefined
-    )
-      return this.newChatThinking;
-    return (
-      (this.navigation && this.newChatProject === null
-        ? undefined
-        : this.projectModel()?.thinkingLevel) ??
-      (this.newChatProject !== null && this.newChatThinking !== undefined
-        ? this.newChatThinking
-        : (this.snapshot.thinkingLevel ?? 'off'))
-    );
+    return this.newChatProject !== null
+      ? (this.newChatThinking ?? 'off')
+      : (this.snapshot.thinkingLevel ?? 'off');
   }
-  private async rememberProjectModel(project: string): Promise<void> {
-    const model = this.snapshot.model;
-    if (!project || !model) return;
-    const preference = {
-      project,
-      provider: model.provider,
-      model: model.id,
-      thinkingLevel: this.snapshot.thinkingLevel ?? 'off',
-    };
-    const projectModels = [
-      ...(this.settings.projectModels ?? []).filter(
-        (item) => this.projectKey(item.project) !== this.projectKey(project),
-      ),
-      preference,
-    ];
-    // 先写入内存保留已确认的选择；磁盘失败明确提示，用户可重试保存。
-    this.settings.projectModels = projectModels;
-    try {
-      await this.api.save($state.snapshot(this.settings));
-    } catch (cause) {
-      throw new Error(
-        `当前会话已应用，但项目设置保存失败：${errorMessage(cause)}`,
-      );
-    }
-  }
-  /** 恢复项目统一值；旧会话自身记录不能覆盖项目选择，发送前也会重新核对。 */
-  private async applyProjectModel(): Promise<void> {
-    const preference = this.projectModel(this.project);
-    if (
-      this.navigation &&
-      this.snapshot.sessionFile &&
-      this.newChatProject === null
-    )
-      return;
-    if (!preference || this.run !== 'idle') return;
-    const key = `${preference.provider}/${preference.model}`;
-    if (
-      this.snapshot.model?.provider === preference.provider &&
-      this.snapshot.model?.id === preference.model &&
-      this.snapshot.thinkingLevel === preference.thinkingLevel
-    )
-      return;
-    await this.applyModel(key, preference.thinkingLevel);
-  }
-  /** 模型与强度确认后统一保存到工作项目，不修改其他项目。 */
+  /** 手动改选只影响本次草稿或当前会话。 */
   async setModel(key: string): Promise<void> {
     if (
       this.preparationRequested &&
@@ -2848,8 +2714,8 @@ export class Desktop {
       await this.navigation.retryPreparation(key, this.selectedThinking);
       return;
     }
-    if (this.navigation && this.newChatProject !== null) {
-      const model = this.modelByKeyString(key);
+    if (this.newChatProject !== null) {
+      const model = this.models.find((m) => `${m.provider}/${m.id}` === key);
       if (!model) throw new Error('所选模型已不可用，请重新选择模型。');
       const thinking = this.selectedThinking;
       this.newChatModel = key;
@@ -2863,21 +2729,9 @@ export class Desktop {
       this.stageModel(key, this.selectedThinking);
       return;
     }
-    const model = this.models.find((m) => `${m.provider}/${m.id}` === key);
-    if (!model) return;
-    const project = this.newChatProject ?? this.project;
-    const runtime = this.runtimeId;
-    const session = this.snapshot.sessionFile;
-    await this.applyModel(
-      key,
-      this.navigation ? undefined : this.projectModel(project)?.thinkingLevel,
-    );
-    if (runtime !== this.runtimeId || session !== this.snapshot.sessionFile)
-      return;
-    if (this.newChatProject !== null) this.newChatModel = key;
-    if (!this.navigation) await this.rememberProjectModel(project);
+    await this.applyModel(key);
   }
-  /** 所有强度入口共用此方法，确保项目模型与强度作为一组持久化。 */
+  /** 在真实会话中应用强度，草稿则等到 Pi 创建会话后再应用。 */
   async setThinking(level: string): Promise<void> {
     if (
       this.preparationRequested &&
@@ -2892,7 +2746,7 @@ export class Desktop {
       );
       return;
     }
-    if (this.navigation && this.newChatProject !== null) {
+    if (this.newChatProject !== null) {
       if (
         !thinkingLevels.some((value) => value === level) ||
         (level !== 'off' &&
@@ -2913,54 +2767,14 @@ export class Desktop {
       this.stageModel(`${model.provider}/${model.id}`, level);
       return;
     }
-    const project = this.newChatProject ?? this.project;
-    const runtime = this.runtimeId;
-    const session = this.snapshot.sessionFile;
-    const preference = this.navigation ? undefined : this.projectModel(project);
-    if (
-      preference &&
-      (this.snapshot.model?.provider !== preference.provider ||
-        this.snapshot.model?.id !== preference.model)
-    ) {
-      await this.applyModel(
-        `${preference.provider}/${preference.model}`,
-        preference.thinkingLevel,
-      );
-      if (runtime !== this.runtimeId || session !== this.snapshot.sessionFile)
-        return;
-    }
     try {
       await this.action({ type: 'set_thinking', level });
     } catch (cause) {
-      // 桥接可能在能力更新后失败，以 Pi 状态恢复控件；不保存失败的项目偏好。
+      // 桥接可能在能力更新后失败，以 Pi 状态恢复控件。
       await this.syncState();
       throw cause;
     }
     await this.syncState();
-    if (runtime !== this.runtimeId || session !== this.snapshot.sessionFile)
-      return;
-    if (!this.navigation && project && this.snapshot.model)
-      await this.rememberProjectModel(project);
-  }
-  /**
-   * 新建会话后再次应用草稿沿用的模型；目标项目已有偏好时以偏好为准。
-   * 与 Pi 快照一致时不重复 RPC，失败向上抛出以保留草稿且不发送。
-   */
-  private async applyCarriedModel(
-    key: string | null,
-    thinking: string | undefined,
-  ): Promise<void> {
-    if (!key || (!this.navigation && this.projectModel(this.project))) return;
-    const slash = key.indexOf('/');
-    const provider = slash > 0 ? key.slice(0, slash) : '';
-    const id = slash > 0 ? key.slice(slash + 1) : key;
-    if (
-      this.snapshot.model?.provider === provider &&
-      this.snapshot.model?.id === id &&
-      (thinking === undefined || this.snapshot.thinkingLevel === thinking)
-    )
-      return;
-    await this.applyModel(key, thinking);
   }
   private async applyModel(
     key: string,
@@ -3112,7 +2926,6 @@ export class Desktop {
         return;
       await this.syncState();
       await this.refreshMetadata();
-      await this.applyProjectModel();
       this.modelConfigPending = false;
       this.modelConfigStatus =
         '已保存并应用；默认值用于后续新会话，必要时重新连接 Pi';
@@ -3128,13 +2941,8 @@ export class Desktop {
   }
   /** 配置更新原子持久化，运行时配置需重新连接才生效。 */
   async saveSettings(settings: Settings): Promise<void> {
-    // 设置表单可能早于项目选择打开，保留运行期间更新的项目统一值。
-    const merged = {
-      ...settings,
-      projectModels: $state.snapshot(this.settings.projectModels),
-    };
-    await this.api.save(merged);
-    this.settings = merged;
+    await this.api.save(settings);
+    this.settings = settings;
     await this.refreshSessions();
   }
   /** 连接诊断只返回版本与路径，不读凭据。 */

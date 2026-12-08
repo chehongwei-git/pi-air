@@ -64,6 +64,7 @@ describe('new chat model selection', () => {
       vi.spyOn(desktop as any, 'drain').mockResolvedValue(undefined);
       desktop.prepareNewChat(project);
       await desktop.setModel('proxy/deepseek');
+      await desktop.setThinking('high');
       desktop.draft = 'hello';
       fail = true;
       await expect(desktop.send()).rejects.toThrow('model unavailable');

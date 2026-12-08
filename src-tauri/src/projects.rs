@@ -302,9 +302,6 @@ pub fn relocate(
             replace(&mut item.path);
         }
     }
-    for preference in &mut settings.project_models {
-        replace(&mut preference.project);
-    }
     settings.project_revision += 1;
     Ok(())
 }

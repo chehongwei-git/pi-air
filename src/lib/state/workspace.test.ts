@@ -299,6 +299,7 @@ describe('主动新建项目自动准备', () => {
   it('模型目录失败不误报连接故障，可单独刷新并完成原模型应用', async () => {
     const { workspace, action } = fixture();
     await workspace.init();
+    workspace.newDraft('/catalog');
     await workspace.active.setModel('mock/b');
     const original = action.getMockImplementation()!;
     action.mockImplementation(async (...args) => {
@@ -320,24 +321,18 @@ describe('主动新建项目自动准备', () => {
     expect(draft.draft).toBe('保留输入');
   });
 
-  it('失效模型允许显式改选后恢复准备，旧选择不覆盖新选择', async () => {
-    const { workspace } = fixture();
+  it('continues to use the Pi default when a legacy project preference exists', async () => {
+    const { workspace, action } = fixture();
     await workspace.init();
-    workspace.active.settings.projectModels = [
-      {
-        project: '/invalid',
-        provider: 'mock',
-        model: 'deleted',
-        thinkingLevel: 'off',
-      },
-    ];
+    Object.assign(workspace.active.settings, {
+      projectModels: [{ project: '/invalid', provider: 'mock', model: 'deleted', thinkingLevel: 'high' }],
+    });
     const draft = workspace.prepareDraft('/invalid');
-    draft.draft = '模型失效仍保留';
-    await expect(workspace.ensure(draft)).rejects.toThrow('所选模型已不可用');
-    await draft.setModel('mock/b');
+    await workspace.ensure(draft);
     expect(draft.connection).toBe('ready');
-    expect(draft.selectedModel?.id).toBe('b');
-    expect(draft.draft).toBe('模型失效仍保留');
+    expect(draft.selectedModel?.id).toBe('a');
+    expect(draft.selectedThinking).toBe('off');
+    expect(action.mock.calls.some(([, command]) => command.type === 'set_model')).toBe(false);
   });
 
   it('来源启动目录迟到不会覆盖已准备项目自己的模型目录', async () => {
@@ -643,30 +638,20 @@ describe('cross-project workspace', () => {
       )?.name,
     ).toBe('使用 ego-browser');
   });
-  it('inherits the current selection over project defaults and submits that selection', async () => {
+  it('submits an unprepared draft without overriding the Pi defaults', async () => {
     const { workspace, api } = fixture();
     await workspace.init();
     const source = workspace.active;
     await source.setModel('mock/b');
     await source.setThinking('high');
-    source.settings.projectModels = [
-      {
-        project: source.project,
-        provider: 'mock',
-        model: 'a',
-        thinkingLevel: 'off',
-      },
-    ];
     const submit = vi.spyOn(api, 'submitNew');
-    await source.newSession();
+    workspace.newDraft(source.project);
     const draft = workspace.active;
-    expect(draft.selectedModel?.id).toBe('b');
-    expect(draft.selectedThinking).toBe('high');
+    expect(draft.selectedModel).toBeUndefined();
     draft.draft = 'hello';
     await draft.send();
-    expect(submit.mock.calls[0].slice(3, 5)).toEqual([['mock', 'b'], 'high']);
+    expect(submit.mock.calls[0].slice(3, 5)).toEqual([undefined, undefined]);
     expect(source.selectedModel?.id).toBe('b');
-    expect(source.settings.projectModels[0].model).toBe('a');
   });
 
   it('updates reused drafts but preserves their input and explicit choices on ordinary navigation', async () => {
@@ -684,8 +669,8 @@ describe('cross-project workspace', () => {
     workspace.select(source);
     workspace.newDraft('/other');
     expect(workspace.active).toBe(draft);
-    expect(draft.selectedModel?.id).toBe('a');
-    expect(draft.selectedThinking).toBe('off');
+    expect(draft.selectedModel?.id).toBe('b');
+    expect(draft.selectedThinking).toBe('high');
     expect(draft.draft).toBe('未发送');
     workspace.newDraft('/other', true);
     expect(draft.draft).toBe('未发送');
@@ -796,7 +781,7 @@ describe('cross-project workspace', () => {
         (item) => item.snapshot.sessionFile === '/a/one.jsonl',
       ),
     ).toHaveLength(1);
-    expect(workspace.active.settings.projectModels ?? []).toEqual([]);
+    expect(workspace.active.settings).not.toHaveProperty('projectModels');
   });
   it('reuses existing Desktop when opening the same session path', async () => {
     const { workspace, api } = fixture();

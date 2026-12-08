@@ -188,7 +188,7 @@ export class Workspace {
   }
   private initializing = $state(true);
   private ensuring = new Map<Desktop, Promise<void>>();
-  private pendingModel = new Map<Desktop, { key: string; thinking: string }>();
+  private pendingModel = new Map<Desktop, { key?: string; thinking?: string }>();
   private pendingOpen = new Map<string, Promise<void>>();
   private recovery: {
     project: string;
@@ -420,9 +420,6 @@ export class Workspace {
   }
   newDraft(project: string, preserve = false, borrowCatalog = true): void {
     const previous = this.active;
-    // 在复用草稿或改写快照前捕获来源选择，包括当前草稿自身被再次选中的情况。
-    const model = previous.selectedModel;
-    const thinking = previous.selectedThinking;
     const projectKey = this.key(project);
     const commandSource =
       this.key(previous.newChatProject ?? previous.project) === projectKey
@@ -468,8 +465,7 @@ export class Workspace {
     // 启动目录尚在读取时创建的草稿也接收最终结果，不停留在空数组副本。
     if (previous.modelsLoading && borrowCatalog) void session.refreshModels();
     session.levels = previous.levels;
-    session.snapshot = { model, thinkingLevel: thinking };
-    session.initializeDraftModel(model, thinking);
+    session.snapshot = {};
     // 命令属于项目；未连接草稿沿用已发现的元数据，连接后由实际目录替换。
     session.commands = [...(commandSource?.commands ?? session.commands)];
     if (preserve && session !== previous) {
@@ -487,36 +483,6 @@ export class Workspace {
     this.newDraft(project, preserve, false);
     const session = this.active;
     if (project) {
-      if (!session.preparing && session.newChatProject !== null) {
-        const preference = session.settings.projectModels?.find(
-          (item) => this.key(item.project) === this.key(project),
-        );
-        if (preference)
-          session.initializeDraftModel(
-            session.models.find(
-              (model) =>
-                model.provider === preference.provider &&
-                model.id === preference.model,
-            ) ?? {
-              provider: preference.provider,
-              id: preference.model,
-              name: preference.model,
-            },
-            preference.thinkingLevel,
-          );
-        else if (
-          session.selectedModel &&
-          !session.models.some(
-            (model) =>
-              model.provider === session.selectedModel?.provider &&
-              model.id === session.selectedModel?.id,
-          )
-        ) {
-          // 来源模型已失效或目录尚未就绪时，交给目标 Pi 默认值，避免沿用无效键。
-          session.initializeDraftModel(undefined, 'off');
-          session.snapshot = {};
-        }
-      }
       session.preparationRequested = true;
       void this.ensure(session).catch(() => {
         // ensure 已把错误保存在所属会话；后台完成不抢当前视图或重复通知。
@@ -579,13 +545,13 @@ export class Workspace {
     }
     const project = session.newChatProject ?? session.project;
     const isNew = session.newChatProject !== null;
-    const model = session.selectedModel;
-    const thinking = session.selectedThinking;
-    if (model && isNew)
+    if (isNew && (session.draftModel || session.draftThinking !== undefined)) {
+      const model = session.draftModel;
       this.pendingModel.set(session, {
-        key: `${model.provider}/${model.id}`,
-        thinking,
+        key: model ? `${model.provider}/${model.id}` : undefined,
+        thinking: session.draftThinking,
       });
+    }
     if (!session.historyCached && !session.preparing)
       session.openingSession = {
         path: '',
@@ -603,22 +569,15 @@ export class Workspace {
   private async applyPendingModel(session: Desktop): Promise<void> {
     const selection = this.pendingModel.get(session);
     if (!selection || session.modelsError) return;
-    if (
-      `${session.snapshot.model?.provider}/${session.snapshot.model?.id}` ===
-        selection.key &&
-      (session.snapshot.thinkingLevel ?? 'off') === selection.thinking
-    ) {
-      this.pendingModel.delete(session);
-      return;
+    if (selection.key) {
+      if (!session.models.some((model) => `${model.provider}/${model.id}` === selection.key))
+        throw new Error('所选模型已不可用，请重新选择模型。');
+      const current = session.snapshot.model;
+      if (!current || `${current.provider}/${current.id}` !== selection.key)
+        await session.setModel(selection.key);
     }
-    if (
-      !session.models.some(
-        (model) => `${model.provider}/${model.id}` === selection.key,
-      )
-    )
-      throw new Error('所选模型已不可用，请重新选择模型。');
-    await session.setModel(selection.key);
-    await session.setThinking(selection.thinking);
+    if (selection.thinking !== undefined && selection.thinking !== session.snapshot.thinkingLevel)
+      await session.setThinking(selection.thinking);
     this.pendingModel.delete(session);
   }
   async open(project: string, path: string): Promise<void> {

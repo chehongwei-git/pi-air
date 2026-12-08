@@ -46,17 +46,7 @@ pub struct SidebarItem {
     pub state: Option<String>,
 }
 
-/// 工作项目的新会话默认偏好；已有会话独立，不含凭据也不改写历史。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectModelPreference {
-    pub project: String,
-    pub provider: String,
-    pub model: String,
-    pub thinking_level: String,
-}
-
-/// 应用配置存启动方式、项目模型和界面偏好；Pi 凭据始终留在 Pi 目录。
+/// 应用配置存启动方式、界面偏好；Pi 凭据始终留在 Pi 目录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -71,7 +61,6 @@ pub struct Settings {
     pub project_order: Vec<String>,
     pub pinned_sessions: Vec<String>,
     pub sidebar_items: Vec<SidebarItem>,
-    pub project_models: Vec<ProjectModelPreference>,
     pub theme: String,
     pub zoom: u32,
     /// 全应用共享的执行名额，旧配置默认四个。
@@ -94,7 +83,6 @@ impl Default for Settings {
             project_order: vec![],
             pinned_sessions: vec![],
             sidebar_items: vec![],
-            project_models: vec![],
             theme: "system".into(),
             zoom: 100,
             max_concurrent_tasks: 4,

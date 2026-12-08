@@ -33,7 +33,6 @@ pub struct Preview {
     pub target_sessions: usize,
     pub automatic: bool,
     pub alias: Option<String>,
-    pub model: Option<ProjectModelPreference>,
     pub archived: bool,
 }
 
@@ -124,13 +123,6 @@ pub fn preview(settings: &Settings, id: &str, target: &str) -> Result<Preview> {
         });
     let old_item = item(settings, &source.current_path);
     let new_item = owner.and_then(|p| item(settings, &p.current_path));
-    let model = [&source.current_path, &target].iter().find_map(|path| {
-        settings
-            .project_models
-            .iter()
-            .find(|m| same_path(&m.project, path))
-            .cloned()
-    });
     Ok(Preview {
         id: source.id.clone(),
         target,
@@ -146,7 +138,6 @@ pub fn preview(settings: &Settings, id: &str, target: &str) -> Result<Preview> {
             .and_then(|i| i.name.clone())
             .filter(|n| !n.is_empty())
             .or_else(|| new_item.and_then(|i| i.name.clone())),
-        model,
         archived: archived(old_item) && (owner.is_none() || archived(new_item)),
     })
 }
@@ -244,22 +235,6 @@ pub fn preferences(settings: &mut Settings, old: &str, new: &str) {
         settings
             .sidebar_items
             .insert(insertion.unwrap_or(settings.sidebar_items.len()), item);
-    }
-    let model = settings
-        .project_models
-        .iter()
-        .find(|m| projects::key(&m.project) == old_key)
-        .or_else(|| {
-            settings
-                .project_models
-                .iter()
-                .find(|m| same_path(&m.project, new))
-        })
-        .cloned();
-    settings.project_models.retain(|m| !belongs(&m.project));
-    if let Some(mut model) = model {
-        model.project = new.into();
-        settings.project_models.push(model);
     }
     for list in [&mut settings.recent_projects, &mut settings.project_order] {
         // 先去掉目标入口，再改写旧入口，确保排序保留旧项目所在位置。

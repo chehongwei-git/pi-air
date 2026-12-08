@@ -1,8 +1,7 @@
-/** 新建会话沿用输入区显示的模型与强度，验证「显示什么就发送什么」不再跳变。 */
 import { describe, expect, it, vi } from 'vitest';
 import { Desktop } from './desktop.svelte';
 import { bridge } from '../client';
-import type { Model, Settings } from '../types';
+import type { Model } from '../types';
 
 const gpt: Model = { provider: 'openai', id: 'gpt', name: 'GPT' };
 const deepseek: Model = { provider: 'proxy', id: 'deepseek', name: 'DeepSeek' };
@@ -11,7 +10,7 @@ const deepseek: Model = { provider: 'proxy', id: 'deepseek', name: 'DeepSeek' };
  * 模拟 Pi 的真实行为：新建/切换空会话时按全局默认模型与强度启动，
  * set_model 会把强度重置为 off，正是「发送后模型跳变」的来源。
  */
-function fixture(preferences: NonNullable<Settings['projectModels']> = []) {
+function fixture() {
   const models = [gpt, deepseek];
   let project = 'alpha';
   let sessionFile = 'alpha.jsonl';
@@ -55,7 +54,6 @@ function fixture(preferences: NonNullable<Settings['projectModels']> = []) {
     action,
     save: vi.fn().mockResolvedValue(undefined),
   });
-  desktop.settings.projectModels = preferences;
   desktop.connection = 'ready';
   desktop.runtimeId = 'r';
   desktop.project = project;
@@ -68,85 +66,23 @@ function fixture(preferences: NonNullable<Settings['projectModels']> = []) {
   return { desktop, action, prompts };
 }
 
-describe('draft model carryover', () => {
-  it('carries the displayed model into a project without a saved preference', async () => {
-    const { desktop, prompts } = fixture([
-      {
-        project: 'alpha',
-        provider: 'proxy',
-        model: 'deepseek',
-        thinkingLevel: 'max',
-      },
-    ]);
-    desktop.prepareNewChat('beta');
-    expect(desktop.selectedModel?.id).toBe('deepseek');
-    expect(desktop.selectedThinking).toBe('max');
-    desktop.draft = '你好';
-    await desktop.send();
-    expect(prompts).toEqual(['deepseek']);
-    expect(desktop.snapshot.model?.id).toBe('deepseek');
-    expect(desktop.snapshot.thinkingLevel).toBe('max');
-    // 沿用不等于写入偏好：只有用户显式修改才保存项目统一值。
-    expect(
-      desktop.settings.projectModels?.some((item) => item.project === 'beta'),
-    ).toBe(false);
-  });
-
-  it('keeps the displayed model when creating another session in the same project', async () => {
-    const { desktop, prompts } = fixture();
-    desktop.prepareNewChat('alpha');
-    expect(desktop.selectedModel?.id).toBe('deepseek');
-    expect(desktop.selectedThinking).toBe('max');
-    desktop.draft = '继续';
-    await desktop.send();
-    expect(prompts).toEqual(['deepseek']);
-    expect(desktop.snapshot.thinkingLevel).toBe('max');
-    expect(desktop.settings.projectModels).toEqual([]);
-  });
-
-  it('prefers the target project preference over the carried model', async () => {
-    const { desktop, prompts } = fixture([
-      {
-        project: 'alpha',
-        provider: 'proxy',
-        model: 'deepseek',
-        thinkingLevel: 'max',
-      },
-      {
-        project: 'beta',
-        provider: 'openai',
-        model: 'gpt',
-        thinkingLevel: 'low',
-      },
-    ]);
-    desktop.prepareNewChat('beta');
-    expect(desktop.selectedModel?.id).toBe('gpt');
-    expect(desktop.selectedThinking).toBe('low');
+describe('Pi defaults on new sessions', () => {
+  it.each(['alpha', 'beta'])('uses the Pi default for the first prompt in %s', async (project) => {
+    const { desktop, action, prompts } = fixture();
+    desktop.prepareNewChat(project);
+    expect(desktop.selectedModel).toBeUndefined();
     desktop.draft = '你好';
     await desktop.send();
     expect(prompts).toEqual(['gpt']);
-    expect(desktop.snapshot.model?.id).toBe('gpt');
-    expect(desktop.snapshot.thinkingLevel).toBe('low');
+    expect(desktop.snapshot.thinkingLevel).toBe('high');
+    expect(action.mock.calls.some(([, command]) => command.type === 'set_model')).toBe(false);
   });
 
-  it('lets an explicit draft choice win and persist to the target project', async () => {
-    const { desktop, prompts } = fixture();
-    desktop.prepareNewChat('beta');
-    await desktop.setModel('openai/gpt');
-    expect(desktop.selectedModel?.id).toBe('gpt');
-    desktop.draft = '你好';
-    await desktop.send();
-    expect(prompts).toEqual(['gpt']);
-    expect(
-      desktop.settings.projectModels?.find((item) => item.project === 'beta'),
-    ).toMatchObject({ provider: 'openai', model: 'gpt' });
-  });
-
-  it('carries the displayed model when creating a session without a draft page', async () => {
+  it('uses the Pi default when creating a session without a draft page', async () => {
     const { desktop } = fixture();
     await desktop.newSession();
-    expect(desktop.snapshot.model?.id).toBe('deepseek');
-    expect(desktop.snapshot.thinkingLevel).toBe('max');
+    expect(desktop.snapshot.model?.id).toBe('gpt');
+    expect(desktop.snapshot.thinkingLevel).toBe('high');
   });
 
   it('falls back to the Pi default when the catalog is not ready', async () => {
@@ -161,9 +97,10 @@ describe('draft model carryover', () => {
     ).toBe(false);
   });
 
-  it('retains the carried selection when applying it fails and retries without recreating the session', async () => {
+  it('retains an explicit draft selection when applying it fails and retries without recreating the session', async () => {
     const { desktop, action, prompts } = fixture();
     desktop.prepareNewChat('beta');
+    await desktop.setModel('proxy/deepseek');
     desktop.draft = '你好';
     const original = action.getMockImplementation()!;
     action.mockImplementation(async (...args) => {

@@ -61,9 +61,6 @@ fn commit(state: &AppState, next: &mut Settings, moved: Option<(&str, &str)>) ->
                     replace(&mut item.path);
                 }
             }
-            for model in &mut merged.project_models {
-                replace(&mut model.project);
-            }
         }
     }
     settings::save(&state.config_dir, &merged)?;

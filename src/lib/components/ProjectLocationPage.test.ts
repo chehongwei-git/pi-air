@@ -24,7 +24,6 @@ function fixture(merge = false) {
       targetSessions: merge ? 2 : 0,
       automatic: false,
       alias: '项目别名',
-      model: null,
       archived: false,
     }),
   );

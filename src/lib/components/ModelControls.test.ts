@@ -227,7 +227,7 @@ describe('composer model controls', () => {
     // 工作区草稿尚未建立运行实例，只修改本地选择。
     desktop.navigation = {} as NonNullable<Desktop['navigation']>;
     desktop.newChatProject = 'project';
-    desktop.initializeDraftModel(desktop.models[0], 'off');
+    await desktop.setModel(`${desktop.models[0].provider}/${desktop.models[0].id}`);
     const view = render(ModelControls, { desktop });
     await fireEvent.click(view.getByLabelText('思考级别'));
     await fireEvent.click(

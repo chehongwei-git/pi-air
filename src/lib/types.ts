@@ -5,13 +5,6 @@ export interface SidebarItem {
   name?: string | null;
   state?: 'archived' | 'deleted' | null;
 }
-/** 项目的新会话默认模型与强度；已有会话独立选择，目录按规范路径比较。 */
-export interface ProjectModelPreference {
-  project: string;
-  provider: string;
-  model: string;
-  thinkingLevel: string;
-}
 /** 项目身份独立于目录名称；历史路径仅用于恢复已有桌面草稿。 */
 export interface ProjectRecord {
   id: string;
@@ -42,7 +35,6 @@ export interface ProjectMergePreview {
   targetSessions: number;
   automatic: boolean;
   alias: string | null;
-  model: ProjectModelPreference | null;
   archived: boolean;
 }
 export interface ProjectLocation {
@@ -74,7 +66,6 @@ export interface Settings {
   projectOrder: string[];
   pinnedSessions: string[];
   sidebarItems?: SidebarItem[];
-  projectModels?: ProjectModelPreference[];
   theme: 'system' | 'light' | 'dark';
   zoom: number;
   /** 所有项目共享的执行上限。 */

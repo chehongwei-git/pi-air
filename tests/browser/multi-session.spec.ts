@@ -92,6 +92,7 @@ test('two projects keep independent sessions, queues, drafts and background inte
           host.exitCalls = (host.exitCalls ?? 0) + 1;
           return;
         }
+        if (command === 'check_updates') return { items: [], warnings: [] };
         if (command === 'get_settings') return settings;
         if (command === 'save_settings') {
           Object.assign(settings, args.settings);

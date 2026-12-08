@@ -44,14 +44,6 @@ fn reliable_identity_merges_sessions_preferences_and_stable_ids() {
             state: Some("archived".into()),
         },
     ];
-    for (path, model) in [(&old, "old-model"), (&new, "new-model")] {
-        settings.project_models.push(ProjectModelPreference {
-            project: path.clone(),
-            provider: "provider".into(),
-            model: model.into(),
-            thinking_level: "high".into(),
-        });
-    }
     let checked = preview(&settings, &id, &new).unwrap();
     assert!(checked.automatic);
     assert_eq!(checked.target_id.as_ref(), Some(&target_id));
@@ -70,8 +62,6 @@ fn reliable_identity_merges_sessions_preferences_and_stable_ids() {
         vec!["/unrelated".to_string(), checked.target.clone()]
     );
     assert_eq!(settings.recent_projects, vec![checked.target.clone()]);
-    assert_eq!(settings.project_models.len(), 1);
-    assert_eq!(settings.project_models[0].model, "old-model");
     assert_eq!(settings.sidebar_items.len(), 2);
     assert_eq!(settings.sidebar_items[0].name.as_deref(), Some("旧别名"));
     assert_eq!(settings.sidebar_items[0].state, None);
@@ -153,18 +143,11 @@ fn fallback_preferences_and_both_archived_are_preserved() {
         });
     }
     settings.sidebar_items[1].name = Some("目标别名".into());
-    settings.project_models.push(ProjectModelPreference {
-        project: new.clone(),
-        provider: "p".into(),
-        model: "fallback".into(),
-        thinking_level: "low".into(),
-    });
     let checked = preview(&settings, &settings.projects[0].id, &new).unwrap();
     assert!(checked.archived);
     assert_eq!(checked.alias.as_deref(), Some("目标别名"));
     apply(&mut settings, &checked, &[]).unwrap();
     assert_eq!(settings.sidebar_items[0].state.as_deref(), Some("archived"));
-    assert_eq!(settings.project_models[0].model, "fallback");
 }
 
 #[test]

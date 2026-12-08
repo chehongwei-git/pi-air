@@ -3,8 +3,7 @@ import { Desktop } from './desktop.svelte';
 import { bridge } from '../client';
 import type { Settings } from '../types';
 
-/** Pi 历史会话恢复各自旧值，桌面必须在使用前重新应用项目统一值。 */
-describe('project model preferences', () => {
+describe('session model selection', () => {
   function fixture(saved?: Settings) {
     const models = [
       { provider: 'test', id: 'a', name: 'A' },
@@ -50,110 +49,37 @@ describe('project model preferences', () => {
     vi.spyOn(desktop, 'refreshSessions').mockResolvedValue();
     return { desktop, action, save, persisted: () => persisted };
   }
-  it('shares both choices across historical and new sessions, isolates projects and survives reload', async () => {
-    const { desktop, persisted } = fixture();
+  it('lets Pi restore the history model and never saves a project preference', async () => {
+    const { desktop, save } = fixture();
     await desktop.setModel('test/b');
     await desktop.setThinking('low');
-    await desktop.switchSession('alpha-history');
     expect(desktop.snapshot.model?.id).toBe('b');
     expect(desktop.snapshot.thinkingLevel).toBe('low');
-    await desktop.switchSession('beta-history');
+    expect(save).not.toHaveBeenCalled();
+    await desktop.switchSession('alpha-history');
     expect(desktop.snapshot.model?.id).toBe('a');
     expect(desktop.snapshot.thinkingLevel).toBe('off');
-    await desktop.setThinking('high');
-    await desktop.switchSession('alpha-history');
-    expect(desktop.snapshot.model?.id).toBe('b');
-    expect(desktop.snapshot.thinkingLevel).toBe('low');
-    await desktop.newSession();
-    expect(desktop.snapshot.model?.id).toBe('b');
-    expect(desktop.snapshot.thinkingLevel).toBe('low');
-    const restarted = fixture(persisted());
-    await restarted.desktop.switchSession('alpha-history');
-    expect(restarted.desktop.snapshot.model?.id).toBe('b');
-    expect(restarted.desktop.snapshot.thinkingLevel).toBe('low');
   });
-  it('applies persisted preferences on connection before the first send', async () => {
-    const source = fixture();
-    await source.desktop.setModel('test/b');
-    await source.desktop.setThinking('low');
-    const saved = source.persisted()!;
-    const models = source.desktop.models;
-    let model = models[0];
-    let thinkingLevel = 'off';
-    const desktop = new Desktop({
-      ...bridge,
-      connect: vi.fn().mockResolvedValue({
-        runtimeId: 'new',
-        project: 'alpha',
-        version: 'test',
-        verified: true,
-        snapshot: {
-          cwd: 'alpha',
-          sessionFile: 'restored',
-          model,
-          thinkingLevel,
-        },
-      }),
-      save: vi.fn().mockResolvedValue(undefined),
-      sessions: vi.fn().mockResolvedValue([]),
-      action: vi.fn().mockImplementation(async (_runtime, command) => {
-        if (command.type === 'models') return { models };
-        if (command.type === 'thinking_levels')
-          return { levels: ['off', 'low', 'high'] };
-        if (command.type === 'set_model') {
-          model = models[1];
-          thinkingLevel = 'off';
-        }
-        if (command.type === 'set_thinking') thinkingLevel = command.level;
-        if (command.type === 'state')
-          return {
-            cwd: 'alpha',
-            sessionFile: 'restored',
-            model,
-            thinkingLevel,
-          };
-        if (command.type === 'history')
-          return { messages: [], hasMore: false, before: 0 };
-        return {};
-      }),
-    });
-    desktop.settings = saved;
-    await desktop.connect('alpha');
-    expect(desktop.snapshot.model?.id).toBe('b');
-    expect(desktop.snapshot.thinkingLevel).toBe('low');
-  });
-  it('uses the draft target project and normalizes Windows aliases', async () => {
+
+  it('preserves explicit draft choices when the project path is equivalent', async () => {
     const { desktop } = fixture();
-    desktop.prepareNewChat('C:\\Work\\App');
+    desktop.prepareNewChat(String.raw`C:\Work\App`);
     await desktop.setThinking('low');
     desktop.prepareNewChat('c:/work/app');
     await desktop.setModel('test/b');
-    expect(desktop.settings.projectModels).toHaveLength(1);
-    expect(desktop.settings.projectModels?.[0]).toMatchObject({
-      model: 'b',
-      thinkingLevel: 'low',
-    });
+    expect(desktop.selectedModel?.id).toBe('b');
+    expect(desktop.selectedThinking).toBe('low');
   });
-  it('keeps the confirmed choice and draft when persistence fails', async () => {
-    const { desktop, save } = fixture();
-    desktop.draft = '草稿';
-    save.mockRejectedValueOnce(new Error('disk failed'));
-    await expect(desktop.setThinking('low')).rejects.toThrow(
-      '项目设置保存失败',
-    );
-    expect(desktop.snapshot.thinkingLevel).toBe('low');
-    expect(desktop.settings.projectModels?.[0].thinkingLevel).toBe('low');
-    expect(desktop.draft).toBe('草稿');
-  });
-  it('does not send when the project model cannot be applied, and retries without recreating the session', async () => {
+  it('does not send when an explicit model cannot be applied, and retries without recreating the session', async () => {
     const { desktop, action } = fixture();
+    desktop.prepareNewChat('alpha');
     await desktop.setModel('test/b');
+    await desktop.setThinking('high');
     const original = action.getMockImplementation()!;
     action.mockImplementation(async (...args) => {
       if (args[1].type === 'set_model') throw new Error('unavailable');
       return original(...args);
     });
-    desktop.prepareNewChat('alpha');
     desktop.draft = 'hello';
     await expect(desktop.send()).rejects.toThrow('unavailable');
     expect(desktop.draft).toBe('hello');

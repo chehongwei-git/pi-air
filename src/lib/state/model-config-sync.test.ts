@@ -20,14 +20,15 @@ function config(input?: ('text' | 'image')[]): ModelSettings {
 
 /** 配置保存不能让未连接草稿继续沿用旧能力，也不能丢失刷新期间的再次保存。 */
 describe('model configuration synchronization', () => {
-  it('updates draft image capabilities while retaining explicit text-only selection', () => {
+  it('updates draft image capabilities while retaining explicit text-only selection', async () => {
     const desktop = new Desktop(bridge);
     desktop.navigation = {} as NonNullable<Desktop['navigation']>;
     desktop.newChatProject = 'project';
     desktop.models = [
       { provider: 'test', id: 'a', name: 'A', input: ['text'] },
     ];
-    desktop.initializeDraftModel(desktop.models[0], 'high');
+    await desktop.setModel('test/a');
+    await desktop.setThinking('high');
     desktop.modelConfigSaved(config());
     expect(desktop.selectedModel?.input).toEqual(['text']);
     desktop.modelConfigSaved(config(['text', 'image']));
