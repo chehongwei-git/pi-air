@@ -188,7 +188,10 @@ export class Workspace {
   }
   private initializing = $state(true);
   private ensuring = new Map<Desktop, Promise<void>>();
-  private pendingModel = new Map<Desktop, { key?: string; thinking?: string }>();
+  private pendingModel = new Map<
+    Desktop,
+    { key?: string; thinking?: string }
+  >();
   private pendingOpen = new Map<string, Promise<void>>();
   private recovery: {
     project: string;
@@ -570,13 +573,20 @@ export class Workspace {
     const selection = this.pendingModel.get(session);
     if (!selection || session.modelsError) return;
     if (selection.key) {
-      if (!session.models.some((model) => `${model.provider}/${model.id}` === selection.key))
+      if (
+        !session.models.some(
+          (model) => `${model.provider}/${model.id}` === selection.key,
+        )
+      )
         throw new Error('所选模型已不可用，请重新选择模型。');
       const current = session.snapshot.model;
       if (!current || `${current.provider}/${current.id}` !== selection.key)
         await session.setModel(selection.key);
     }
-    if (selection.thinking !== undefined && selection.thinking !== session.snapshot.thinkingLevel)
+    if (
+      selection.thinking !== undefined &&
+      selection.thinking !== session.snapshot.thinkingLevel
+    )
       await session.setThinking(selection.thinking);
     this.pendingModel.delete(session);
   }

@@ -67,16 +67,21 @@ function fixture() {
 }
 
 describe('Pi defaults on new sessions', () => {
-  it.each(['alpha', 'beta'])('uses the Pi default for the first prompt in %s', async (project) => {
-    const { desktop, action, prompts } = fixture();
-    desktop.prepareNewChat(project);
-    expect(desktop.selectedModel).toBeUndefined();
-    desktop.draft = '你好';
-    await desktop.send();
-    expect(prompts).toEqual(['gpt']);
-    expect(desktop.snapshot.thinkingLevel).toBe('high');
-    expect(action.mock.calls.some(([, command]) => command.type === 'set_model')).toBe(false);
-  });
+  it.each(['alpha', 'beta'])(
+    'uses the Pi default for the first prompt in %s',
+    async (project) => {
+      const { desktop, action, prompts } = fixture();
+      desktop.prepareNewChat(project);
+      expect(desktop.selectedModel).toBeUndefined();
+      desktop.draft = '你好';
+      await desktop.send();
+      expect(prompts).toEqual(['gpt']);
+      expect(desktop.snapshot.thinkingLevel).toBe('high');
+      expect(
+        action.mock.calls.some(([, command]) => command.type === 'set_model'),
+      ).toBe(false);
+    },
+  );
 
   it('uses the Pi default when creating a session without a draft page', async () => {
     const { desktop } = fixture();

@@ -325,14 +325,23 @@ describe('主动新建项目自动准备', () => {
     const { workspace, action } = fixture();
     await workspace.init();
     Object.assign(workspace.active.settings, {
-      projectModels: [{ project: '/invalid', provider: 'mock', model: 'deleted', thinkingLevel: 'high' }],
+      projectModels: [
+        {
+          project: '/invalid',
+          provider: 'mock',
+          model: 'deleted',
+          thinkingLevel: 'high',
+        },
+      ],
     });
     const draft = workspace.prepareDraft('/invalid');
     await workspace.ensure(draft);
     expect(draft.connection).toBe('ready');
     expect(draft.selectedModel?.id).toBe('a');
     expect(draft.selectedThinking).toBe('off');
-    expect(action.mock.calls.some(([, command]) => command.type === 'set_model')).toBe(false);
+    expect(
+      action.mock.calls.some(([, command]) => command.type === 'set_model'),
+    ).toBe(false);
   });
 
   it('来源启动目录迟到不会覆盖已准备项目自己的模型目录', async () => {
