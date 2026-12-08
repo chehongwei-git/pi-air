@@ -1,5 +1,6 @@
 <!-- 统一附件区：图片与路径按添加顺序排列，详情在当前输入区展开。 -->
 <script lang="ts">
+  import { shouldSubmitOnEnter } from '../editor-keys';
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import {
@@ -195,12 +196,7 @@
               spellcheck="false"
               aria-invalid={!!error}
               onkeydown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey &&
-                  !event.isComposing &&
-                  event.keyCode !== 229
-                ) {
+                if (shouldSubmitOnEnter(event)) {
                   event.preventDefault();
                   savePath();
                 }

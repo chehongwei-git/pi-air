@@ -78,16 +78,3 @@ export function dateGroup(timestamp: number, now = new Date()): string {
         ? '最近 7 天'
         : '更早';
 }
-/** IME 的 Enter 与普通回车必须区分；keydown.keyCode=229 是旧 WebView 的兜底。 */
-export function shouldSend(
-  event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'isComposing' | 'keyCode'>,
-  composing: boolean,
-): boolean {
-  return (
-    event.key === 'Enter' &&
-    !event.shiftKey &&
-    !event.isComposing &&
-    event.keyCode !== 229 &&
-    !composing
-  );
-}

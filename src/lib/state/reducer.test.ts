@@ -1,11 +1,7 @@
 /** reducer 场景测试：验证协议权威性、工具关联及输入法语义，不镜像实现细节。 */
 import { describe, it, expect } from 'vitest';
-import {
-  reduceEvents,
-  shouldSend,
-  dateGroup,
-  type Transcript,
-} from './reducer';
+import { reduceEvents, dateGroup, type Transcript } from './reducer';
+import { shouldSubmitOnEnter } from '../editor-keys';
 import type { Message } from '../types';
 /** 与 Rust 序列化契约一致的基础消息夹具。 */
 function message(id: string, text = '', status = 'streaming'): Message {
@@ -100,10 +96,11 @@ describe('conversation projection', () => {
       isComposing: false,
       keyCode: 13,
     };
-    expect(shouldSend(enter, false)).toBe(true);
-    expect(shouldSend({ ...enter, isComposing: true }, false)).toBe(false);
-    expect(shouldSend({ ...enter, keyCode: 229 }, false)).toBe(false);
-    expect(shouldSend({ ...enter, shiftKey: true }, false)).toBe(false);
+    expect(shouldSubmitOnEnter(enter)).toBe(true);
+    expect(shouldSubmitOnEnter(enter, true)).toBe(false);
+    expect(shouldSubmitOnEnter({ ...enter, isComposing: true })).toBe(false);
+    expect(shouldSubmitOnEnter({ ...enter, keyCode: 229 })).toBe(false);
+    expect(shouldSubmitOnEnter({ ...enter, shiftKey: true })).toBe(false);
   });
   it('groups local dates across the previous day', () => {
     const now = new Date(2026, 9, 29, 12);

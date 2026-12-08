@@ -36,17 +36,25 @@ for (const narrow of [false, true]) {
     await expect(trigger).toBeFocused();
     await trigger.click();
     await input.fill('修改后的消息');
+    await input.press('End');
+    await input.press('Shift+Enter');
+    await page.keyboard.insertText('第二行');
+    await expect(input).toHaveValue('修改后的消息\n第二行');
     await page.evaluate(() => (window as any).setRunning(true));
     await expect(
       page.getByRole('button', { name: '发送', exact: true }),
     ).toBeDisabled();
+    await input.press('Enter');
+    await expect(input).toHaveValue('修改后的消息\n第二行');
     await page.evaluate(() => (window as any).setRunning(false));
-    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await input.press('Enter');
     await expect(page.getByText('这是重新生成的回答。')).toBeVisible();
     expect(await page.evaluate(() => (window as any).editTarget)).toBe('u');
-    await expect(page.getByText('修改后的消息', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('修改后的消息 第二行', { exact: true }),
+    ).toBeVisible();
     expect(await page.evaluate(() => (window as any).sent)).toEqual([
-      '修改后的消息',
+      '修改后的消息\n第二行',
     ]);
     await expect(page.getByRole('textbox', { name: '底部草稿' })).toHaveValue(
       '不要覆盖我的草稿',

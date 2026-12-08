@@ -197,12 +197,18 @@ for (const variant of [
       .getByLabel('程序参数（每行一个）')
       .fill('server.mjs\n--read-only');
     await shot('stdio');
+    await page.getByLabel('程序参数（每行一个）').press('Enter');
+    await expect(page.locator('.preview-summary')).toContainText('本地进程');
+    await page.getByRole('button', { name: '返回编辑', exact: true }).click();
     await method.click();
     await page.getByRole('option', { name: /JSON 配置/ }).click();
     await page
       .getByLabel('服务器配置 JSON')
       .fill('{"url":"https://example.test/mcp"}');
     await shot('json');
+    await page.getByLabel('服务器配置 JSON').press('Enter');
+    await expect(page.locator('.preview-summary')).toContainText('JSON 配置');
+    await page.getByRole('button', { name: '返回编辑', exact: true }).click();
     await method.click();
     await page.getByRole('option', { name: /远程 HTTP/ }).click();
     await expect(page.getByLabel('服务地址')).toHaveValue(

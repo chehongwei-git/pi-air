@@ -13,7 +13,7 @@
     type ImportedFile,
   } from '../attachments';
   import { registerFileDrop } from '../file-drop';
-  import { shouldSend } from '../state/reducer';
+  import { shouldSubmitOnEnter } from '../editor-keys';
   import {
     categorizedCommands,
     commandCategories,
@@ -503,7 +503,7 @@
         return;
       }
     }
-    if (shouldSend(event, composing)) {
+    if (shouldSubmitOnEnter(event, composing)) {
       event.preventDefault();
       submit();
     }

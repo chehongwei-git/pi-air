@@ -8,6 +8,7 @@
   import UpdatePanel from './UpdatePanel.svelte';
   import type { Updates } from '../updates.svelte';
   import { errorMessage } from '../client';
+  import { shouldSubmitOnEnter } from '../editor-keys';
   import {
     pluginBridge,
     pluginTabs,
@@ -63,6 +64,15 @@
   let source = $state('');
   let args = $state('');
   let preview = $state(false);
+  const canAdvance = $derived(
+    !busy && !!source.trim() && (tab !== 'mcp' || !!name.trim()),
+  );
+  /** 编辑框的回车只打开预览，实际接入仍需在预览中确认。 */
+  function previewOnEnter(event: KeyboardEvent) {
+    if (!shouldSubmitOnEnter(event)) return;
+    event.preventDefault();
+    if (canAdvance && !preview) setPreview(true);
+  }
   let confirm = $state<Plugin | null>(null);
   let pendingLeave = $state<(() => void) | null>(null);
   let pending = $state<string[]>([]);
@@ -637,7 +647,7 @@
                   bind:value={source}
                   spellcheck="false"
                   placeholder={'{ "url": "https://example.com/mcp" }'}
-                ></textarea>{:else}<input
+                  onkeydown={previewOnEnter}></textarea>{:else}<input
                   bind:value={source}
                   spellcheck="false"
                   autocomplete="off"
@@ -651,8 +661,10 @@
                 />{/if}</label
             >
             {#if mode === 'stdio'}<label
-                >程序参数（每行一个）<textarea rows="3" bind:value={args}
-                ></textarea></label
+                >程序参数（每行一个）<textarea
+                  rows="3"
+                  bind:value={args}
+                  onkeydown={previewOnEnter}></textarea></label
               >{/if}
           </fieldset>
           {#if preview}<div class="feedback">
@@ -679,9 +691,7 @@
               }}>{preview ? '返回编辑' : '取消'}</button
             ><button
               class="primary"
-              disabled={busy ||
-                !source.trim() ||
-                (tab === 'mcp' && !name.trim())}
+              disabled={!canAdvance}
               onclick={() => {
                 if (!preview) setPreview(true);
                 else add();

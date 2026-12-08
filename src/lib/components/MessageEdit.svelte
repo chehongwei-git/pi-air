@@ -4,6 +4,7 @@
   import DraftEditor from './DraftEditor.svelte';
   import DraftAttachments from './DraftAttachments.svelte';
   import type { MessageEdit } from '../message-edit';
+  import { shouldSubmitOnEnter } from '../editor-keys';
   let {
     edit,
     unavailable = '',
@@ -19,6 +20,12 @@
   let composing = false;
   let discard = $state(false);
   let initial = '';
+  const canSend = $derived(
+    !edit.busy &&
+      !unavailable &&
+      !edit.uncertain &&
+      (!!edit.draft.text.trim() || !!edit.draft.attachments.length),
+  );
   onMount(() => {
     initial = JSON.stringify(edit.draft);
     void tick().then(() => editor?.focus());
@@ -38,16 +45,9 @@
       event.stopPropagation();
       cancel();
     }
-    if (
-      event.key === 'Enter' &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.shiftKey &&
-      !unavailable &&
-      !edit.busy &&
-      !edit.uncertain
-    ) {
+    if (shouldSubmitOnEnter(event)) {
       event.preventDefault();
-      onsend();
+      if (canSend) onsend();
     }
   }
 </script>
@@ -94,10 +94,7 @@
       ><button
         type="button"
         class="primary"
-        disabled={edit.busy ||
-          !!unavailable ||
-          edit.uncertain ||
-          (!edit.draft.text.trim() && !edit.draft.attachments.length)}
+        disabled={!canSend}
         onclick={onsend}>发送</button
       >
     </div>

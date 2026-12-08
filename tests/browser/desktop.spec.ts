@@ -857,11 +857,14 @@ test('loop condition editor preserves retry content and submits the first messag
   expect(await commands()).toEqual([]);
   await expect(goal).toHaveCount(0);
   await open();
-  await condition.fill('检查一\n检查二');
+  await condition.fill('检查一');
+  await condition.press('End');
+  await condition.press('Shift+Enter');
+  await page.keyboard.insertText('检查二');
   await page.evaluate(() => {
     (window as any).failPrompt = true;
   });
-  await editor.getByRole('button', { name: '提交' }).click();
+  await condition.press('Enter');
   await expect(editor.getByRole('alert')).toContainText('模拟发送失败');
   await expect(condition).toHaveValue('检查一\n检查二');
   await expect(goal).toHaveCount(0);
@@ -1487,8 +1490,12 @@ test('settings preserve conversation, retain failed edits and save across catego
   await page.evaluate(() => {
     (window as any).failSaveOnce = true;
   });
-  await settings.getByRole('button', { name: '保存设置', exact: true }).click();
+  await settings.getByRole('button', { name: 'Pi 连接', exact: true }).click();
+  await settings.getByRole('textbox', { name: /额外 PATH/ }).press('Enter');
   await expect(settings).toContainText('模拟保存失败');
+  await settings
+    .getByRole('button', { name: '会话与存储', exact: true })
+    .click();
   await expect(settings.getByRole('textbox', { name: /会话目录/ })).toHaveValue(
     '/sessions',
   );

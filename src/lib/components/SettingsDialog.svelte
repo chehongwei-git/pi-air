@@ -6,6 +6,7 @@
   import ModelSettings from './ModelSettings.svelte';
   import type { Desktop } from '../state/desktop.svelte';
   import { errorMessage } from '../client';
+  import { shouldSubmitOnEnter } from '../editor-keys';
 
   let {
     desktop,
@@ -422,7 +423,12 @@
                 aria-describedby="path-help"
                 bind:value={paths}
                 rows="3"
-                placeholder="输入需要补充的目录"></textarea>
+                placeholder="输入需要补充的目录"
+                onkeydown={(event) => {
+                  if (!shouldSubmitOnEnter(event)) return;
+                  event.preventDefault();
+                  if (!confirmLeave) void save();
+                }}></textarea>
             </div>
           </div>
           <div class="detect-row">

@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { terminalText } from '../terminal-text';
   import { errorMessage } from '../client';
+  import { shouldSubmitOnEnter } from '../editor-keys';
   import type { ExtensionRequest } from '../types';
   /** value/confirmed/cancelled 与 Pi extension_ui_response 字段一一对应。 */
   let {
@@ -20,6 +21,15 @@
   } = $props();
   let value = $state(initialValue());
   let completed = $state(false);
+  const canSubmit = $derived(!completed && (!local || !!value.trim()));
+  function submitValue() {
+    if (canSubmit) void respond({ value });
+  }
+  function submitKey(event: KeyboardEvent) {
+    if (!shouldSubmitOnEnter(event)) return;
+    event.preventDefault();
+    submitValue();
+  }
   let region: HTMLElement;
   let failure = $state('');
   let expanded = $state(true);
@@ -124,20 +134,18 @@
     </footer>
   {:else}<label class="dialog-field"
       ><span class="sr-only">输入内容</span
-      >{#if request.method === 'editor'}<textarea bind:value rows="8"
-        ></textarea>{:else}<input
+      >{#if request.method === 'editor'}<textarea
+          bind:value
+          rows="8"
+          onkeydown={submitKey}></textarea>{:else}<input
           bind:value
           placeholder={request.placeholder}
-          onkeydown={(event) => {
-            if (event.key === 'Enter' && !event.isComposing) respond({ value });
-          }}
+          onkeydown={submitKey}
         />{/if}</label
     >
     <footer class="modal-actions">
-      <button
-        class="primary"
-        disabled={completed || (local && !value.trim())}
-        onclick={() => respond({ value })}>提交</button
+      <button class="primary" disabled={!canSubmit} onclick={submitValue}
+        >提交</button
       >
     </footer>{/if}
 {/snippet}
