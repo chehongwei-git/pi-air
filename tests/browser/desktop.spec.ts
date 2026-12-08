@@ -2403,7 +2403,7 @@ test('tool summaries expand inline with code, edit diff, parameters and truncati
   await expect(edit.locator('.change-removed')).toHaveText('−1');
   const view = edit.getByRole('button', { name: '查看变更', exact: true });
   await view.click();
-  const panel = page.getByRole('complementary', { name: '代码变更' });
+  const panel = page.getByRole('complementary', { name: '变更' });
   await expect(panel.locator('.diff-removed mark')).toHaveText('old');
   await expect(panel.locator('.diff-added mark')).toHaveText('new');
   await expect(panel).toContainText('+17 const added14 = true;');

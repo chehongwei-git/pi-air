@@ -4,18 +4,21 @@
   import Icon from './Icon.svelte';
   import { reviewKey, type ReviewLayoutState } from '../review-layout.svelte';
   import type { Message, TurnChanges } from '../types';
+  import type { OpenFile } from '../file-links';
   let {
     turns,
     error = '',
     expandedInitially = false,
     onretry,
     onselect,
+    onpreview,
   }: {
     turns: TurnChanges[];
     error?: string;
     expandedInitially?: boolean;
     onretry: () => void;
     onselect: (message: Message, trigger: HTMLButtonElement) => void;
+    onpreview?: OpenFile;
   } = $props();
   const review = getContext<ReviewLayoutState | undefined>(reviewKey);
   let expanded = $state(untrack(() => expandedInitially));
@@ -76,13 +79,23 @@
   function id(file: TurnChanges['files'][number]): string {
     return `turn:${turn?.id}:${file.path}`;
   }
+  function diffRef(file: TurnChanges['files'][number]) {
+    return file.attribution === 'unconfirmed' ? undefined : file.contentRef;
+  }
   function open(
     file: TurnChanges['files'][number],
     button: HTMLButtonElement,
   ): void {
-    if (!turn || !file.contentRef || file.attribution === 'unconfirmed') return;
+    if (!turn) return;
+    const ref = diffRef(file);
     selected = turn.id;
     lastOpened = id(file);
+    if (!ref) {
+      // 归属状态只决定能否展示历史差异，当前文件交给现有预览和路径校验。
+      if (file.kind !== 'deleted')
+        onpreview?.({ path: file.path }, button, lastOpened);
+      return;
+    }
     onselect(
       {
         id: lastOpened,
@@ -96,7 +109,7 @@
           callId: turn.id,
           name: 'edit',
           path: file.path,
-          diffRef: file.contentRef,
+          diffRef: ref,
           addedLines: file.added,
           removedLines: file.removed,
         },
@@ -149,7 +162,7 @@
   onblur={() => (menu = false)}
 />
 {#if turn || error}
-  <section class="turn-changes" aria-label="每轮代码变更" bind:this={root}>
+  <section class="turn-changes" aria-label="每轮变更" bind:this={root}>
     <div class="changes-summary">
       <button
         class="changes-toggle"
@@ -159,7 +172,7 @@
       >
         <span class="chevron" class:expanded
           ><Icon name="down" size={14} /></span
-        ><strong>代码变更</strong><span class="file-count"
+        ><strong>变更</strong><span class="file-count"
           >{turn?.files.length ?? 0}</span
         >
       </button>
@@ -275,13 +288,17 @@
               部分统计：仅汇总已精确比较的文本文件，请查看采集范围与说明。
             </p>{/if}
           {#each turn.files as file (file.path)}
+            {@const previewOnly =
+              !diffRef(file) && file.kind !== 'deleted' && !!onpreview}
             <button
               class="changes-file"
               class:selected={current === id(file)}
               aria-pressed={current === id(file)}
               onclick={(event) => open(file, event.currentTarget)}
-              title={file.reason ? `${file.path}：${file.reason}` : file.path}
-              disabled={!file.contentRef || file.attribution === 'unconfirmed'}
+              title={[file.path, file.reason, previewOnly ? '预览当前内容' : '']
+                .filter(Boolean)
+                .join(' · ')}
+              disabled={!diffRef(file) && !previewOnly}
             >
               <span class="file-icon"><Icon name="file" size={15} /></span>
               <strong class="file-name">{file.path.split('/').at(-1)}</strong

@@ -28,7 +28,7 @@ test('switches between text cards and code changes without losing the transcript
     .getByRole('button', { name: '查看变更' })
     .click();
   await expect(text).toHaveCount(0);
-  const code = page.getByRole('complementary', { name: '代码变更' });
+  const code = page.getByRole('complementary', { name: '变更' });
   await expect(code).toContainText('tail-b-399');
   await page.evaluate(() => {
     (window as any).slowText = false;
@@ -69,7 +69,7 @@ for (const width of [1200, 600])
     await button.scrollIntoViewIfNeeded();
     const top = await root.evaluate((node) => node.scrollTop);
     await button.click();
-    const panel = page.getByRole('complementary', { name: '代码变更' });
+    const panel = page.getByRole('complementary', { name: '变更' });
     await expect(panel.getByRole('alert')).toContainText('模拟分页失败');
     await expect(panel).toContainText('new-a');
     await page.evaluate(() => {

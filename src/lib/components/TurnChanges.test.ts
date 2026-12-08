@@ -71,7 +71,7 @@ describe('轮次变更', () => {
       'aria-pressed',
       'false',
     );
-    expect(screen.getByRole('button', { name: /代码变更/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^变更/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     );
@@ -123,8 +123,9 @@ describe('轮次变更', () => {
     expect(screen.getByText('本轮没有检测到可展示的文件变更。')).toBeTruthy();
   });
 
-  it('keeps uncertain targets visible without opening or counting their differences', async () => {
+  it('previews uncertain targets as current files and omits them from diff totals', async () => {
     const onselect = vi.fn();
+    const onpreview = vi.fn();
     render(TurnChanges, {
       turns: [
         {
@@ -146,14 +147,20 @@ describe('轮次变更', () => {
       ],
       expandedInitially: true,
       onselect,
+      onpreview,
       onretry: vi.fn(),
     });
     const target = screen.getByRole('button', { name: /conflict.ts/ });
-    expect(target).toBeDisabled();
+    expect(target).toBeEnabled();
     expect(target).toHaveTextContent('归属未确认');
     expect(screen.getByLabelText('已精确统计部分')).toHaveTextContent('+2−1');
     await fireEvent.click(target);
     expect(onselect).not.toHaveBeenCalled();
+    expect(onpreview).toHaveBeenCalledWith(
+      { path: 'conflict.ts' },
+      target,
+      expect.stringMatching(/^turn:/),
+    );
     await fireEvent.click(screen.getByLabelText('采集范围与说明'));
     expect(
       screen.getByText('conflict.ts：其他会话涉及同一文件，修改归属未确认'),
@@ -184,7 +191,7 @@ describe('轮次变更', () => {
     const onselect = vi.fn();
     render(TurnChanges, { turns, onselect, onretry: vi.fn() });
     expect(screen.queryByText('App.svelte')).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: /代码变更/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^变更/ }));
     await fireEvent.click(screen.getByRole('button', { name: /App.svelte/ }));
     expect(onselect.mock.calls[0][0].tool.diffRef).toBe('diff-new');
     await fireEvent.click(screen.getByLabelText('选择变更轮次'));

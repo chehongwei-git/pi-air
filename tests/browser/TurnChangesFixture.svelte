@@ -3,9 +3,11 @@
   import ReviewLayout from '../../src/lib/components/ReviewLayout.svelte';
   import Transcript from '../../src/lib/components/Transcript.svelte';
   import TurnChanges from '../../src/lib/components/TurnChanges.svelte';
+  import type { OpenFile } from '../../src/lib/file-links';
   import type { Message, TurnChanges as Turn } from '../../src/lib/types';
   let open:
     ((message: Message, trigger: HTMLButtonElement) => void) | undefined;
+  let preview: OpenFile | undefined;
   let turns = $state<Turn[]>([
     {
       id: 'one',
@@ -60,9 +62,9 @@
           turns[0].files[0],
           {
             ...turns[0].files[0],
-            path: 'src/conflict.ts',
+            path: 'sync_bnct.sh',
             attribution: 'unconfirmed',
-            reason: '其他会话涉及同一文件，修改归属未确认',
+            reason: '快照未捕获工具报告的修改',
             contentRef: null,
             added: null,
             removed: null,
@@ -98,7 +100,9 @@
             name: null,
           },
         ]}
+        project="/fixture-project"
         registerChange={(handler) => (open = handler)}
+        registerFile={(handler) => (preview = handler)}
         toolViews={{}}
         ontoggletool={() => {}}
         onolder={async () => {}}
@@ -120,6 +124,7 @@
         {turns}
         onretry={() => {}}
         onselect={(message, trigger) => open?.(message, trigger)}
+        onpreview={(target, trigger, id) => preview?.(target, trigger, id)}
       />
       <button onclick={uncertainRound}>归属未确认轮次</button>
       <button onclick={nextRound}>生成新轮次</button>

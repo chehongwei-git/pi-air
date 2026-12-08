@@ -10,7 +10,7 @@ for (const width of [1200, 480]) {
       }),
     );
     await page.goto('/compact-diff-fixture');
-    const panel = page.getByRole('complementary', { name: '代码变更' });
+    const panel = page.getByRole('complementary', { name: '变更' });
     await expect(panel).toContainText('精简差异 · 2 处修改');
     await expect(panel.getByText(' 58 keep-58', { exact: true })).toBeVisible();
     await expect(panel.getByText(' 57 keep-57', { exact: true })).toHaveCount(

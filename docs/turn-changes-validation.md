@@ -1,5 +1,14 @@
 # 当前会话代码变更采集验证记录
 
+## 归属未确认的文件预览（2026-11-27）
+
+`sync_bnct.sh` 的会话记录显示，工具报告了修改，但前后快照未捕获差异。变更清单现在可打开磁盘当前内容，历史差异和增删统计仍以采集结果为依据。Windows Edge 下验证了浅色和深色、宽屏和窄屏、键盘打开及关闭后焦点回到文件行。Rust 测试同时覆盖 `.sh` 文本读取和禁止从预览调用系统应用打开脚本。
+
+- `npm run check` 为 0 错误、0 警告。`vitest run` 480 项通过。`npm run build`、修改文件的 Prettier 检查及 `git diff --check` 均通过。
+- `node --test scripts/desktop.test.mjs scripts/release-notes.test.mjs` 6 项通过。
+- `CI=1 DEBUG=pw:webserver node node_modules/@playwright/test/cli.js test --workers=1 --reporter=line` 全量 131 项通过。此前端口占用和 Vite 页面加载超时已在本次执行中绕开，套件无用例重试。
+- `cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 通过。`cargo test --manifest-path src-tauri/Cargo.toml --locked` 119 项通过、1 项既有忽略。
+
 ## 状态与范围
 
 最终实现版本在本机 Windows 的全部必需自动化命令通过。Node.js 为 v24.13.0，Cargo 为 1.93.1。浏览器使用 Playwright 配置的系统 Edge，无用例重试。

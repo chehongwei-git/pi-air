@@ -282,7 +282,11 @@ mod tests {
         fs::write(root.join("binary.bin"), [0, 255, 1]).unwrap();
         assert_eq!(preview(project, "binary.bin", false).unwrap().kind, "other");
         assert!(openable(project, "binary.bin", false).is_err());
-        fs::write(root.join("run.sh"), "echo unsafe").unwrap();
+        fs::write(root.join("run.sh"), "echo preview").unwrap();
+        let script = preview(project, "run.sh", false).unwrap();
+        assert_eq!(script.kind, "text");
+        assert_eq!(script.text.as_deref(), Some("echo preview"));
+        assert!(!script.can_open);
         assert!(openable(project, "run.sh", false).is_err());
         for script in ["run.js", "run.py", "run.cmd", "run.lnk"] {
             fs::write(root.join(script), "unsafe").unwrap();

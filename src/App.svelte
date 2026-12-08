@@ -36,11 +36,13 @@
   import PlanTodos from './lib/components/PlanTodos.svelte';
   import TurnChanges from './lib/components/TurnChanges.svelte';
   import ReviewLayout from './lib/components/ReviewLayout.svelte';
-  // 按会话实例注册详情入口，缓存页面之间不交叉打开差异。
+  import type { OpenFile } from './lib/file-links';
+  // 按会话实例注册详情入口，保证预览使用对应会话的项目目录。
   const changeOpeners = new Map<
     object,
     (message: Message, trigger: HTMLButtonElement) => void
   >();
+  const fileOpeners = new Map<object, OpenFile>();
   const workspace = new Workspace();
   let desktop = $derived(workspace.active);
   let locationProject = $state<string | null>(null);
@@ -1514,6 +1516,10 @@
                     if (open) changeOpeners.set(session, open);
                     else changeOpeners.delete(session);
                   }}
+                  registerFile={(open) => {
+                    if (open) fileOpeners.set(session, open);
+                    else fileOpeners.delete(session);
+                  }}
                   activity={session === desktop ? activity : null}
                   active={session === desktop &&
                     !empty &&
@@ -1554,6 +1560,8 @@
                   onretry={() => void desktop.refreshChanges()}
                   onselect={(message, trigger) =>
                     changeOpeners.get(desktop)?.(message, trigger)}
+                  onpreview={(target, trigger, id) =>
+                    fileOpeners.get(desktop)?.(target, trigger, id)}
                 />
               {/key}
             {/if}

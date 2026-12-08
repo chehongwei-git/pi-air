@@ -23,7 +23,7 @@
   let alive = true;
   let copied = $state(false);
   let copyError = $state('');
-  let path = $derived(message.tool?.path ?? '代码变更');
+  let path = $derived(message.tool?.path ?? '变更');
   let segments = $derived(path.split(/[\\/]/));
   async function copyPath(): Promise<void> {
     try {
@@ -71,7 +71,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape 统一关闭内嵌面板，不拦截其他键盘操作。) -->
 <aside
   class="change-panel"
-  aria-label="代码变更"
+  aria-label="变更"
   onkeydown={(event) => {
     if (event.key === 'Escape') {
       event.stopPropagation();

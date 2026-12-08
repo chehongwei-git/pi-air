@@ -4,7 +4,11 @@ export interface FileTarget {
   line?: number;
 }
 export const fileLinkKey = Symbol('file-link');
-export type OpenFile = (target: FileTarget, trigger: HTMLElement) => void;
+export type OpenFile = (
+  target: FileTarget,
+  trigger: HTMLElement,
+  reviewId?: string,
+) => void;
 
 /** 裸域名采用保守后缀集，避免把 main.ts、README.md 等文件当成网站；其他网站可显式写 https://。 */
 const websiteSuffixes = new Set(

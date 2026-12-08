@@ -12,7 +12,7 @@ test('partial results remain explicit across themes, narrow layouts and keyboard
   );
   await page.goto('/turn-changes-fixture');
   await page.getByRole('button', { name: '部分统计轮次', exact: true }).click();
-  await page.getByRole('button', { name: /代码变更/ }).click();
+  await page.getByRole('button', { name: /^变更/ }).click();
   await expect(page.getByLabel('已精确统计部分')).toHaveText('+1−1');
   const file = page.getByRole('button', { name: /large.ts/ });
   await expect(file).toHaveText(/无法精确统计/);
@@ -31,7 +31,7 @@ test('partial results remain explicit across themes, narrow layouts and keyboard
       await file.focus();
       await file.press('Enter');
       const panel = page.getByRole('complementary', {
-        name: '代码变更',
+        name: '变更',
         exact: true,
       });
       await expect(panel).toContainText('无法精确统计增删行数');
@@ -60,9 +60,29 @@ test('partial results remain explicit across themes, narrow layouts and keyboard
     0,
   );
 });
-test('uncertain targets preserve context and stay out of the totals', async ({
+test('uncertain script opens the current file and stays out of totals', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    (window as any).__TAURI_INTERNALS__ = {
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        if (
+          command !== 'preview_file' ||
+          args.project !== '/fixture-project' ||
+          args.path !== 'sync_bnct.sh' ||
+          args.approved !== false
+        )
+          throw new Error('Unexpected preview request');
+        return {
+          path: '/fixture-project/sync_bnct.sh',
+          kind: 'text',
+          text: '#!/bin/sh\necho preview',
+          size: 22,
+          canOpen: false,
+        };
+      },
+    };
+  });
   await page.route('**/turn-changes-fixture', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -73,8 +93,8 @@ test('uncertain targets preserve context and stay out of the totals', async ({
   await page
     .getByRole('button', { name: '归属未确认轮次', exact: true })
     .click();
-  await page.getByRole('button', { name: /代码变更/ }).click();
-  const file = page.getByRole('button', { name: /conflict.ts/ });
+  await page.getByRole('button', { name: /^变更/ }).click();
+  const file = page.getByRole('button', { name: /sync_bnct\.sh/ });
   for (const theme of ['light', 'dark']) {
     await page.evaluate(
       (theme) => (document.documentElement.dataset.theme = theme),
@@ -83,14 +103,14 @@ test('uncertain targets preserve context and stay out of the totals', async ({
     for (const width of [1500, 480]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(file).toBeVisible();
-      await expect(file).toBeDisabled();
+      await expect(file).toBeEnabled();
       await expect(file).toContainText('归属未确认');
       await expect(page.getByLabel('已精确统计部分')).toHaveText('+1−1');
       const info = page.getByRole('button', { name: '采集范围与说明' });
       await info.focus();
       await info.press('Enter');
       await expect(
-        page.getByText('src/conflict.ts：其他会话涉及同一文件，修改归属未确认'),
+        page.getByText('sync_bnct.sh：快照未捕获工具报告的修改'),
       ).toBeVisible();
       await page.screenshot({
         path: `test-results/attribution-${theme}-${width}.png`,
@@ -101,6 +121,18 @@ test('uncertain targets preserve context and stay out of the totals', async ({
         ),
       ).toBe(true);
       await info.press('Enter');
+      await file.press('Enter');
+      await expect(
+        page.getByText('echo preview', { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/磁盘当前内容/)).toBeVisible();
+      if (width === 1500)
+        await expect(file).toHaveAttribute('aria-pressed', 'true');
+      await page.screenshot({
+        path: `test-results/attribution-preview-${theme}-${width}.png`,
+      });
+      await page.getByRole('button', { name: '关闭预览' }).press('Escape');
+      await expect(file).toBeFocused();
       await expect(page.getByLabel('消息输入')).toHaveValue('继续调整');
     }
   }
@@ -117,12 +149,12 @@ test('review keeps full height when the file list or composer grows', async ({
   );
   await page.goto('/turn-changes-fixture');
   const left = page.locator('.review-conversation');
-  const toggle = left.getByRole('button', { name: /代码变更/ });
+  const toggle = left.getByRole('button', { name: /^变更/ });
   await toggle.click();
   const file = left.getByRole('button', { name: /App.svelte/ });
   await file.click();
   const panel = page.getByRole('complementary', {
-    name: '代码变更',
+    name: '变更',
     exact: true,
   });
   await expect(panel.getByRole('region', { name: '代码差异' })).toContainText(

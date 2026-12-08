@@ -33,6 +33,7 @@
     oncancelEdit,
     onresend,
     registerChange,
+    registerFile,
     active = true,
     scrollState = { top: 0, follow: true },
     activity = null,
@@ -68,6 +69,7 @@
       open:
         ((message: Message, trigger: HTMLButtonElement) => void) | undefined,
     ) => void;
+    registerFile?: (open: OpenFile | undefined) => void;
     active?: boolean;
     /** 被缓存视图卸载后仍能恢复阅读位置。 */
     scrollState?: {
@@ -103,7 +105,7 @@
     review?.update(
       reviewOwner,
       active && panelOpen,
-      change?.id,
+      fileTarget ? fileReviewId : change?.id,
       (restoreFocus = true) =>
         void showChange(undefined, undefined, restoreFocus),
     );
@@ -209,7 +211,9 @@
       ?.textParts?.find((part) => part.id === textTarget?.partId),
   );
   let fileTarget = $state<FileTarget>();
-  setContext<OpenFile>(fileLinkKey, (target, trigger) => {
+  let fileReviewId = $state<string>();
+  // 正文和变更清单共享面板，清单额外传入轮次身份以恢复选中态。
+  const showFile: OpenFile = (target, trigger, reviewId) => {
     changeTrigger = trigger;
     void layout(() => {
       change = undefined;
@@ -217,8 +221,10 @@
       scrollState.changeId = undefined;
       scrollState.textTarget = undefined;
       fileTarget = target;
+      fileReviewId = reviewId;
     });
-  });
+  };
+  setContext<OpenFile>(fileLinkKey, showFile);
   let panelOpen = $derived(!!change || !!textPart || !!fileTarget);
   /** 普通正文展开只补偿本次布局；底部收起回到入口，避免落在下一条消息。 */
   async function layout(
@@ -386,6 +392,7 @@
   onMount(() => {
     mounted = true;
     registerChange?.((message, trigger) => void showChange(message, trigger));
+    registerFile?.(showFile);
     oncommit?.(() => {
       if (!active) return () => {};
       const saved = anchor();
@@ -433,6 +440,7 @@
     return () => {
       alive = false;
       registerChange?.(undefined);
+      registerFile?.(undefined);
       review?.remove(reviewOwner);
       oncommit?.(undefined);
       onvisible([]);
