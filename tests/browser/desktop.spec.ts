@@ -97,7 +97,8 @@ async function mock(
             piUpdated = true;
             return 'Pi 已更新至 1.6.0。重启 Pi Air 后使用新版本。';
           }
-          if (command === 'get_settings') return settings;
+          if (command === 'get_settings')
+            return { ...settings, theme: host.themeOverride ?? settings.theme };
           if (command === 'save_settings') {
             // 延迟落盘，用真实页面验证提交期间的导航和重复提交保护。
             if (host.deferSettingsSave)
@@ -2970,6 +2971,114 @@ test('successful sends resume bottom follow while failures preserve reading posi
     await pause();
   }
 });
+
+for (const { width, theme, zoom } of [
+  { width: 1280, theme: 'light', zoom: 1 },
+  { width: 480, theme: 'dark', zoom: 1 },
+  { width: 1200, theme: 'dark', zoom: 2 },
+]) {
+  test(`answer typography keeps mixed prose and wide blocks readable at ${width} ${theme} ${zoom}x`, async ({
+    page,
+  }, testInfo) => {
+    const paragraph =
+      '「中英混排」需要为中文标点、English words 与行内 `TypeScript` 留出自然的换行位置。'.repeat(
+        3,
+      );
+    const longPath =
+      'src/components/' + 'mixedTypography/'.repeat(18) + 'index.ts';
+    const heading = '中文排版与 English Typography';
+    const answer = [
+      `# ${heading}`,
+      paragraph,
+      '## 标题和列表',
+      '- 第一项\n  - 子项（保留缩进）\n- 检查 `npm run build`',
+      '#### 小节标题',
+      '> 段落、引用和列表沿同一条正文左边线排列。',
+      `| 路径 | 内容 |\n| --- | --- |\n| \`${longPath}\` | 表格可以横向滚动 |`,
+      `\`\`\`text\n${longPath}\n\`\`\``,
+    ].join('\n\n');
+    await page.setViewportSize({ width, height: zoom === 2 ? 1400 : 900 });
+    await mock(page, 0);
+    await page.addInitScript(
+      ({ theme, answer }) => {
+        const host = window as any;
+        host.themeOverride = theme;
+        host.typographyMessage = {
+          id: 'typography',
+          role: 'assistant',
+          presentation: 'answer',
+          status: 'streaming',
+          text: answer,
+          thinking: '',
+          contentRef: null,
+          name: null,
+        };
+        host.historyMessages = [host.typographyMessage];
+      },
+      { theme, answer },
+    );
+    await page.goto('/');
+    if (zoom !== 1)
+      await page.evaluate((zoom) => {
+        document.documentElement.style.zoom = String(zoom);
+        document.documentElement.style.setProperty(
+          '--preview-zoom',
+          String(zoom),
+        );
+      }, zoom);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    if (width < 900 || zoom === 2)
+      await page
+        .locator('.sidebar-brand')
+        .getByRole('button', { name: '收起侧栏' })
+        .click();
+    const transcript = page.locator('.transcript:visible');
+    const streaming = transcript.locator('.streaming-text');
+    const prose = transcript.locator('.answer-prose');
+    await expect(streaming).toHaveCSS('line-break', 'strict');
+    const streamWidth = (await streaming.boundingBox())!.width;
+    await page.evaluate(() => {
+      const host = window as any;
+      host.emitEvents([
+        {
+          type: 'message',
+          message: { ...host.typographyMessage, status: 'done' },
+        },
+      ]);
+    });
+    const firstLine = prose.getByRole('heading', { name: heading });
+    await expect(firstLine).toHaveCSS('margin-block-start', '0px');
+    await expect(prose.locator(':scope > p')).toHaveCSS(
+      'margin-block-start',
+      '6px',
+    );
+    await expect(prose.getByRole('heading', { name: '标题和列表' })).toHaveCSS(
+      'margin-block-start',
+      '22px',
+    );
+    await expect(prose.locator('pre code')).toHaveCSS('font-size', '13px');
+    const content = (await prose.boundingBox())!;
+    const headingBox = (await firstLine.boundingBox())!;
+    expect(headingBox.x).toBeCloseTo(content.x, 0);
+    expect(headingBox.width).toBeCloseTo(streamWidth, 0);
+    expect(headingBox.width).toBeCloseTo(
+      Math.min(content.width, 672 * zoom),
+      0,
+    );
+    for (const selector of ['table', 'pre']) {
+      const block = prose.locator(selector);
+      expect((await block.boundingBox())!.width).toBeCloseTo(content.width, 0);
+      expect(
+        await block.evaluate((node) => node.scrollWidth > node.clientWidth),
+      ).toBe(true);
+    }
+    expect(
+      await transcript.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThan(2);
+    await firstLine.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: testInfo.outputPath('typography.png') });
+  });
+}
 
 test('manual bottom scrolling resumes streaming follow and blank clicks keep it active', async ({
   page,

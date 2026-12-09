@@ -81,7 +81,7 @@
     onclick={onopen}
   >
     <span class="session-text">
-      <span>{label}</span>
+      <span class="history-title">{label}</span>
       {#if showProject}<small
           >{session.cwd.split(/[\\/]/).filter(Boolean).pop() ||
             session.cwd}</small

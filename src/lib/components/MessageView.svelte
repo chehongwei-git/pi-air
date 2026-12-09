@@ -390,6 +390,7 @@
       </div>
     {:else}<div
         class="markdown"
+        class:answer-prose={message.role === 'assistant'}
         bind:this={body}
         onclick={click}
         onkeydown={() => {}}

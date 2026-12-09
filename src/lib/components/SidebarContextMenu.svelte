@@ -64,7 +64,15 @@
       ),
     };
     await tick();
-    menu?.querySelector<HTMLButtonElement>('button')?.focus();
+    if (!menu || !position) return;
+    // 标题换行后按菜单实际高度贴合视口，底部行也能显示完整操作。
+    position.y = Math.max(
+      4,
+      Math.min(position.y, window.innerHeight - menu.offsetHeight - 4),
+    );
+    menu
+      .querySelector<HTMLButtonElement>('button')
+      ?.focus({ preventScroll: true });
   }
   function choose(): void {
     close(false);
@@ -160,6 +168,11 @@
     style:left={`${position.x}px`}
     style:top={`${position.y}px`}
   >
+    {#if target.kind === 'session'}
+      <div class="sidebar-context-title" role="presentation">
+        {target.label}
+      </div>
+    {/if}
     <button role="menuitem" onclick={choose}>重命名</button>
     {#if target.kind === 'project' && onlocate}
       <button
@@ -185,12 +198,22 @@
     position: fixed;
     z-index: 100;
     width: 180px;
+    max-block-size: calc(100dvh - 8px);
+    overflow: auto;
     padding: 5px;
     border: 1px solid var(--border, #8885);
     border-radius: 10px;
     background: var(--surface, #fff);
     color: var(--text, #222);
     box-shadow: 0 8px 30px #0003;
+  }
+  .sidebar-context-title {
+    padding: 6px 8px;
+    margin-block-end: 4px;
+    border-block-end: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
   .sidebar-context button {
     display: block;

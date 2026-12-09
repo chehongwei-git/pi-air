@@ -137,7 +137,9 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    line-height: 1.7;
+    font-size: var(--message-font-size);
+    line-height: var(--user-text-line-height);
+    line-break: strict;
   }
   .edit-footer {
     display: flex;

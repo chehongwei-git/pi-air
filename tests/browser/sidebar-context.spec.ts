@@ -1,13 +1,16 @@
 import { test, expect } from '@playwright/test';
 
+const longTitle =
+  '用 Playwright 检查中文和 English 混排时的会话标题是否完整可读';
+
 /** 使用真实侧栏与异步 IPC，检查导航不会把最近列表挤走。 */
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((longTitle) => {
     const sessions = Array.from({ length: 45 }, (_, i) => ({
       id: `s${i}`,
       path: `/sessions/s${i}.jsonl`,
       cwd: `/projects/p${i % 3}`,
-      name: `会话 ${String(i).padStart(2, '0')}`,
+      name: i === 0 ? longTitle : `会话 ${String(i).padStart(2, '0')}`,
       preview: '',
       timestamp: new Date(2025, 0, 45 - i).toISOString(),
       modified: 0,
@@ -69,9 +72,29 @@ test.beforeEach(async ({ page }) => {
         throw new Error(`Unexpected command: ${command}`);
       },
     };
-  });
+  }, longTitle);
   await page.goto('/');
   await expect(page.getByText('已连接', { exact: true })).toBeVisible();
+});
+
+test('截断的会话标题可通过键盘打开现有菜单查看', async ({ page }) => {
+  const recent = page.getByRole('region', { name: '最近', exact: true });
+  const title = recent.locator('.history-title').filter({ hasText: longTitle });
+  expect(
+    await title.evaluate((node) => node.scrollWidth > node.clientWidth),
+  ).toBe(true);
+  const more = recent.getByRole('button', { name: `会话操作 ${longTitle}` });
+  await more.focus();
+  await more.press('Enter');
+  const menu = page.getByRole('menu', { name: '会话操作' });
+  const fullTitle = menu.getByText(longTitle, { exact: true });
+  await expect(fullTitle).toBeVisible();
+  expect(await fullTitle.evaluate((node) => node.scrollWidth)).toBe(
+    await fullTitle.evaluate((node) => node.clientWidth),
+  );
+  await expect(menu.getByRole('menuitem', { name: '重命名' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
 });
 
 test('最近跨项目冷加载和缓存切换保留滚动、分页与项目展开偏好', async ({

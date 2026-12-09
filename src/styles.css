@@ -15,6 +15,10 @@
     ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono',
     'Noto Sans Mono CJK SC', monospace;
   --content-width: 820px;
+  --message-font-size: 16px;
+  --answer-line-length: calc(42 * var(--message-font-size));
+  --answer-line-height: 1.8;
+  --user-text-line-height: 1.7;
   --sidebar-width: 288px;
   --radius-panel: 16px;
   --input-surface: #f7f8fa;
@@ -348,7 +352,14 @@ button svg {
 .session-text {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 2px;
+}
+.session-text .history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
 }
 .session-text small {
   overflow: hidden;
@@ -485,10 +496,7 @@ button svg {
   font-size: 13px;
   line-height: 1.4;
 }
-.history-item span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.history-item .session-text {
   flex: 1;
 }
 .history-item.active {
@@ -1082,8 +1090,9 @@ button svg {
   outline: none !important;
   box-shadow: none;
   background: transparent;
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: var(--message-font-size);
+  line-height: var(--user-text-line-height);
+  line-break: strict;
   padding: 0 3px;
   min-height: 40px;
 }
@@ -1385,8 +1394,9 @@ button svg {
 .user-plain-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: var(--message-font-size);
+  line-height: var(--user-text-line-height);
+  line-break: strict;
 }
 .text-preview {
   display: -webkit-box;
@@ -1617,16 +1627,16 @@ button svg {
   width: 100%;
 }
 .message {
-  font-size: 16px;
-  line-height: 1.8;
-  padding: 10px 0 22px;
+  font-size: var(--message-font-size);
+  line-height: var(--answer-line-height);
+  padding: 8px 0 14px;
   overflow-wrap: anywhere;
 }
 .message.user {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  padding: 12px 0 30px;
+  padding: 10px 0 16px;
 }
 .message.user .markdown {
   background: var(--surface);
@@ -1634,6 +1644,8 @@ button svg {
   padding: 10px 18px;
   max-width: 85%;
   white-space: normal;
+  line-height: var(--user-text-line-height);
+  line-break: strict;
 }
 .message.user .markdown p {
   margin: 0;
@@ -1648,7 +1660,7 @@ button svg {
   display: flex;
   gap: 5px;
   align-items: center;
-  margin-top: 8px;
+  margin-top: 3px;
   color: var(--muted);
 }
 .message:not(:hover):not(:focus-within) .message-actions {
@@ -1704,6 +1716,7 @@ button svg {
 .markdown pre code {
   padding: 0;
   background: none;
+  font-size: inherit;
 }
 .code-copy {
   position: absolute;
@@ -1730,6 +1743,66 @@ button svg {
 .markdown th {
   padding: 8px 12px;
   border: 1px solid var(--border);
+}
+/* 正文、标题和流式输出按正文字号共享行长。代码与表格保留整列宽度。 */
+.markdown.answer-prose,
+.streaming-text {
+  line-break: strict;
+}
+.markdown.answer-prose > :where(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6),
+.streaming-text {
+  max-inline-size: var(--answer-line-length);
+}
+.markdown.answer-prose > :where(h4, h5, h6) {
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.markdown.answer-prose > :where(h5, h6) {
+  font-size: 0.9375em;
+}
+.markdown.answer-prose > h6 {
+  color: var(--muted);
+}
+.markdown.answer-prose > *,
+.markdown.answer-prose li > *,
+.markdown.answer-prose blockquote > * {
+  margin-block: 0;
+}
+.markdown.answer-prose > * + * {
+  margin-block-start: 12px;
+}
+.markdown.answer-prose > * + :where(h1, h2, h3, h4, h5, h6) {
+  margin-block-start: 22px;
+}
+.markdown.answer-prose
+  > :where(h1, h2, h3, h4, h5, h6)
+  + :not(h1, h2, h3, h4, h5, h6),
+.markdown.answer-prose li > * + *,
+.markdown.answer-prose blockquote > * + * {
+  margin-block-start: 6px;
+}
+.markdown.answer-prose :where(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+.markdown.answer-prose li {
+  margin-block: 3px;
+  padding-inline-start: 0.15em;
+}
+.markdown.answer-prose blockquote {
+  margin-inline: 0;
+}
+/* 宽表格从左侧开始读，窄列也保留基本字宽。 */
+.markdown.answer-prose th,
+.markdown.answer-prose td {
+  min-inline-size: 5em;
+  text-align: start;
+  vertical-align: top;
+}
+/* 表格单元格内的路径和标识符保持完整，必要时由表格横向滚动。 */
+.markdown.answer-prose td code,
+.markdown.answer-prose th code {
+  white-space: nowrap;
 }
 .streaming-text {
   white-space: pre-wrap;

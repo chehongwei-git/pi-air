@@ -595,8 +595,9 @@
     overflow-y: auto;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
-    font-size: 16px;
-    line-height: 1.7;
+    font-size: var(--message-font-size);
+    line-height: var(--user-text-line-height);
+    line-break: strict;
     padding: 0 3px;
     outline: none;
   }
