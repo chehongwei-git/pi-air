@@ -7,7 +7,7 @@
 
 pi-air 使用 Tauri 2、Svelte 5、TypeScript 与 Rust 构建，通过 RPC 子进程连接已安装的 Pi，将项目、会话、模型配置和工具执行整合到默认中文的桌面界面中。复用系统 WebView，不捆绑 Pi、Node.js 或 Chromium。
 
-> 当前版本：**2026.11.6**，仍在持续开发。目标平台为 Windows、macOS 和 Linux，但各平台的验证范围不同；构建配置齐全不代表已完成三平台原生验收。详见[兼容说明](docs/compatibility.md)与[验证记录](docs/validation.md)。
+> 当前版本：**2026.12.10**，仍在持续开发。目标平台为 Windows、macOS 和 Linux，但各平台的验证范围不同；构建配置齐全不代表已完成三平台原生验收。详见[兼容说明](docs/compatibility.md)与[验证记录](docs/validation.md)。
 
 [快速开始](#快速开始) · [主要功能](#主要功能) · [开发与测试](#开发与测试) · [构建安装包](#构建安装包) · [文档](#文档)
 
@@ -156,7 +156,7 @@ Tauri 会自动合并对应平台的配置并构建前端：
    git push -u github HEAD
    ```
 
-3. 提交所有待发布改动后，确认 `package.json`、`package-lock.json`（包括根包记录）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 的版本一致，并更新 `src-tauri/Cargo.lock` 中本项目的版本。当前版本为 `2026.11.6`，采用年.月.日的日期版本格式。未来升级版本后应重新运行测试并提交锁文件。
+3. 提交所有待发布改动后，确认 `package.json`、`package-lock.json`（包括根包记录）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 的版本一致，并更新 `src-tauri/Cargo.lock` 中本项目的版本。版本采用年.月.日的日期格式。未来升级版本后应重新运行测试并提交锁文件。
 4. 按当天日期命名（不要机械递增版本），在 `docs/releases/<版本>.md` 核实分类总结、回退、验证和限制，按 [发布核心规约](AGENTS.md) 审阅上一个正式祖先标签以来的全部提交。附注标签写入简明分类摘要和基线，再生成并预览完整 Release 正文：
 
    ```sh
