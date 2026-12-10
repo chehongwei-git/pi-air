@@ -180,6 +180,31 @@ describe('builtin command execution', () => {
       path: 'out.html',
     });
   });
+  it('exports a requested JSONL file from saved history without HTML RPC', async () => {
+    const { desktop, action } = fixture();
+    desktop.snapshot = { sessionFile: '/sessions/saved.jsonl' };
+    const exportJsonl = vi
+      .spyOn(desktop, 'exportSessionJsonl')
+      .mockResolvedValue('/downloads/out.jsonl');
+    const view = render(BuiltinCommandDialog, {
+      desktop,
+      name: 'export',
+      args: 'out.jsonl',
+      onclose: vi.fn(),
+    });
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '执行' })).toBeEnabled(),
+    );
+    expect(exportJsonl).not.toHaveBeenCalled();
+    await fireEvent.click(view.getByRole('button', { name: '执行' }));
+    await waitFor(() =>
+      expect(
+        view.getByText('已导出：/downloads/out.jsonl'),
+      ).toBeInTheDocument(),
+    );
+    expect(exportJsonl).toHaveBeenCalledWith('out.jsonl');
+    expect(action).not.toHaveBeenCalled();
+  });
   it('copies the authoritative last assistant text to the clipboard', async () => {
     const { desktop, action } = fixture();
     action.mockResolvedValue({ text: 'assistant answer' });

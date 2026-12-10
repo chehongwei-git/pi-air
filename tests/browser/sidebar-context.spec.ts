@@ -17,6 +17,12 @@ test.beforeEach(async ({ page }) => {
       warning: null,
     }));
     const states = new Map();
+    const exports: {
+      sessionPath: string;
+      outputPath: string;
+      format: string;
+    }[] = [];
+    Object.assign(window, { sessionExports: exports });
     (window as any).__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       unregisterCallback: () => {},
@@ -30,6 +36,12 @@ test.beforeEach(async ({ page }) => {
           return;
         if (command === 'list_sessions') return sessions;
         if (command === 'list_activity') return [];
+        if (command === 'export_session') {
+          exports.push(args);
+          if (args.outputPath === 's2.html')
+            throw new Error('该文件已存在，请换一个文件名');
+          return `/downloads/${args.outputPath}`;
+        }
         if (command === 'connect_pi') {
           const session =
             sessions.find((s) => s.path === args.sessionPath) ?? sessions[0];
@@ -95,6 +107,95 @@ test('截断的会话标题可通过键盘打开现有菜单查看', async ({ pa
   await expect(menu.getByRole('menuitem', { name: '重命名' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
+});
+
+test('从顶栏取消导出后可直接导出未打开的历史会话', async ({ page }) => {
+  const draft = page.locator('[data-composer-input]');
+  await draft.fill('当前会话草稿');
+  const topMenu = page.getByRole('button', { name: '会话菜单' });
+  await topMenu.click();
+  await page.getByRole('button', { name: '导出会话…' }).click();
+  const panel = page.getByRole('region', { name: '导出会话' });
+  const format = panel.getByRole('combobox', { name: '导出格式' });
+  const destination = panel.getByRole('textbox', { name: '文件路径' });
+  await expect(format).toBeFocused();
+  await expect(destination).toHaveValue('s0.html');
+  await destination.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(topMenu).toBeFocused();
+
+  const recent = page.getByRole('region', { name: '最近', exact: true });
+  const more = recent.getByRole('button', { name: '会话操作 会话 02' });
+  await more.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(destination).toHaveValue('s2.html');
+  await destination.press('Enter');
+  await expect(panel.getByRole('alert')).toHaveText(
+    '该文件已存在，请换一个文件名',
+  );
+  await expect(destination).toHaveValue('s2.html');
+  await destination.fill('历史会话.html');
+  await destination.press('Enter');
+  await expect(panel.getByRole('status')).toHaveText(
+    '已导出到 /downloads/历史会话.html',
+  );
+  const done = panel.getByRole('button', { name: '完成' });
+  await expect(done).toBeFocused();
+  await done.press('Enter');
+  await expect(more).toBeFocused();
+  await expect(draft).toHaveValue('当前会话草稿');
+  await expect(page.locator('.session-title')).toHaveText(longTitle);
+  expect(await page.evaluate(() => (window as any).sessionExports)).toEqual([
+    {
+      sessionPath: '/sessions/s2.jsonl',
+      outputPath: 's2.html',
+      format: 'html',
+    },
+    {
+      sessionPath: '/sessions/s2.jsonl',
+      outputPath: '历史会话.html',
+      format: 'html',
+    },
+  ]);
+});
+
+test('窄窗切换 JSONL 时保留自定义文件名，按选定格式导出', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+  });
+  const drawer = page
+    .getByRole('button', { name: '收起侧栏', exact: true })
+    .last();
+  if (await drawer.isVisible()) await drawer.click();
+  await page.getByRole('button', { name: '会话菜单' }).click();
+  await page.getByRole('button', { name: '导出会话…' }).click();
+  const panel = page.getByRole('region', { name: '导出会话' });
+  const format = panel.getByRole('combobox', { name: '导出格式' });
+  const destination = panel.getByRole('textbox', { name: '文件路径' });
+  await expect(format).toHaveValue('html');
+  await destination.fill('我的备份.htm');
+  await format.selectOption('jsonl');
+  await expect(destination).toHaveValue('我的备份.jsonl');
+  await format.selectOption('html');
+  await expect(destination).toHaveValue('我的备份.html');
+  await format.selectOption('jsonl');
+  expect(await panel.evaluate((node) => node.scrollWidth)).toBe(
+    await panel.evaluate((node) => node.clientWidth),
+  );
+  await page.screenshot({ path: 'test-results/session-export-jsonl-dark.png' });
+  await panel.getByRole('button', { name: '导出', exact: true }).click();
+  await expect(panel.getByRole('status')).toHaveText(
+    '已导出到 /downloads/我的备份.jsonl',
+  );
+  expect(await page.evaluate(() => (window as any).sessionExports)).toEqual([
+    {
+      sessionPath: '/sessions/s0.jsonl',
+      outputPath: '我的备份.jsonl',
+      format: 'jsonl',
+    },
+  ]);
 });
 
 test('最近跨项目冷加载和缓存切换保留滚动、分页与项目展开偏好', async ({

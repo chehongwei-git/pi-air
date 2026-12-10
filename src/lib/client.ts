@@ -28,6 +28,8 @@ export interface Connected {
   version: string;
   verified: boolean;
 }
+export type SessionExportFormat = 'html' | 'jsonl';
+
 export const bridge = {
   /** 目录位置由宿主核验；自动检测与手动关联共用事务入口。 */
   projectLocations(
@@ -160,6 +162,14 @@ export const bridge = {
     spec: { executable: string; args: string[] };
   }> {
     return invoke('detect_pi', { settings });
+  },
+  /** 宿主从已保存会话生成 HTML 或复制原始 JSONL，返回实际保存路径。 */
+  exportSession(
+    sessionPath: string,
+    outputPath: string,
+    format: SessionExportFormat,
+  ): Promise<string> {
+    return invoke('export_session', { sessionPath, outputPath, format });
   },
   /** 历史只搜索元数据；project 为空时列出全部工作区，文件读取与摘要留在宿主。 */
   sessions(project: string, search = ''): Promise<SessionSummary[]> {

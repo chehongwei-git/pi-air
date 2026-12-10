@@ -133,10 +133,12 @@
           break;
         }
         case 'export': {
+          if (/\.jsonl$/i.test(input)) {
+            output = `已导出：${await desktop.exportSessionJsonl(input)}`;
+            break;
+          }
           if (input && !/\.html?$/i.test(input))
-            throw new Error(
-              'RPC 支持导出 HTML，请使用 .html 文件路径；JSONL 导出请使用 Pi 终端。',
-            );
+            throw new Error('请填写以 .html、.htm 或 .jsonl 结尾的文件路径。');
           const result = await desktop.action<{ path: string }>({
             type: 'export',
             path: input || undefined,

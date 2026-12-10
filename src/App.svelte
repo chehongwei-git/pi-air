@@ -30,6 +30,7 @@
   import SidebarRename from './lib/components/SidebarRename.svelte';
   import type { SidebarItem } from './lib/types';
   import SidebarContextMenu from './lib/components/SidebarContextMenu.svelte';
+  import SessionExport from './lib/components/SessionExport.svelte';
   import SidebarCollection from './lib/components/SidebarCollection.svelte';
   import MessageNotice from './lib/components/MessageNotice.svelte';
   import ContextUsage from './lib/components/ContextUsage.svelte';
@@ -432,6 +433,47 @@
   let renameOpen = $state(false);
   let renameValue = $state('');
   let sessionMenu = $state(false);
+  let sessionMenuTrigger: HTMLButtonElement;
+  let exportTarget = $state.raw<{
+    path: string;
+    title: string;
+  } | null>(null);
+  let exportBusy = $state(false);
+  let exportTrigger: HTMLElement | null = null;
+  let restoreExportSidebar = false;
+  let exportablePath = $derived(
+    desktop.newChatProject === null && !desktop.openingSession
+      ? (desktop.snapshot.sessionFile ?? '')
+      : '',
+  );
+
+  // 固定发起时的会话，之后切换对话也会导出原来的文件。
+  function openExport(path: string, title: string, origin: HTMLElement): void {
+    if (exportBusy) return;
+    sessionMenu = false;
+    if (sidebar && window.innerWidth <= 900 && origin.closest('.sidebar')) {
+      sidebar = false;
+      restoreExportSidebar = true;
+    } else {
+      restoreExportSidebar = false;
+    }
+    exportTrigger = origin;
+    exportTarget = { path, title };
+  }
+
+  async function closeExport(): Promise<void> {
+    exportTarget = null;
+    if (restoreExportSidebar) sidebar = true;
+    await tick();
+    const origin =
+      exportTrigger?.isConnected &&
+      !exportTrigger.closest('[inert]') &&
+      (sidebar || !exportTrigger.closest('.sidebar'))
+        ? exportTrigger
+        : document.querySelector<HTMLElement>('[data-composer-input]');
+    origin?.focus({ preventScroll: true });
+  }
+
   let full = $state<{
     message: Message;
     text: string;
@@ -621,6 +663,12 @@
   /** 快捷键与普通输入不冲突；原生 dialog 已处理 Escape/焦点约束。 */
   function keydown(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
+    if (event.key === 'Escape' && sessionMenu) {
+      event.preventDefault();
+      sessionMenu = false;
+      sessionMenuTrigger?.focus({ preventScroll: true });
+      return;
+    }
     if (
       event.key === 'Escape' &&
       workspace.exitRequested &&
@@ -717,6 +765,8 @@
 <svelte:window onkeydown={keydown} onfocus={focus} />
 <SidebarContextMenu
   onlocate={openProjectLocation}
+  onexport={openExport}
+  {exportBusy}
   {desktop}
   onrename={(kind, path, label, origin) => {
     if (editing) {
@@ -1104,6 +1154,15 @@
           >{/if}
       </div>
     {/if}
+    {#if exportTarget}
+      {#key exportTarget}
+        <SessionExport
+          {...exportTarget}
+          bind:busy={exportBusy}
+          onclose={() => void closeExport()}
+        />
+      {/key}
+    {/if}
     {#snippet notices(inHeader = false)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (容器仅接收子控件冒泡的 Escape，入口与返回均为原生按钮。) -->
       <section
@@ -1332,6 +1391,8 @@
       </div>
       <SidebarCollection
         {desktop}
+        onexport={openExport}
+        {exportBusy}
         onclose={() => {
           void closeCollection();
         }}
@@ -1397,10 +1458,21 @@
             <button
               class="icon-button"
               aria-label="会话菜单"
+              aria-expanded={sessionMenu}
+              bind:this={sessionMenuTrigger}
               onclick={() => {
                 sessionMenu = !sessionMenu;
               }}><Icon name="more" /></button
             >{#if sessionMenu}<div class="session-menu">
+                <button
+                  disabled={!exportablePath || exportBusy}
+                  onclick={() =>
+                    openExport(
+                      exportablePath,
+                      desktop.sessionTitle,
+                      sessionMenuTrigger,
+                    )}>导出会话…</button
+                >
                 <button
                   disabled={desktop.newChatProject !== null ||
                     !!desktop.openingSession ||

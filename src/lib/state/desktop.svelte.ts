@@ -1153,6 +1153,15 @@ export class Desktop {
       this.error = errorMessage(error);
     }
   }
+  /** 导出当前会话的原始记录；新对话草稿没有对应会话文件。 */
+  exportSessionJsonl(outputPath: string): Promise<string> {
+    const path =
+      this.newChatProject === null &&
+      !this.openingSession &&
+      this.snapshot.sessionFile;
+    if (!path) throw new Error('当前会话尚未保存。');
+    return this.api.exportSession(path, outputPath, 'jsonl');
+  }
   /** 所有业务动作自动携带 runtimeId，避免旧窗口请求误入新进程。 */
   async action<T = unknown>(action: Action): Promise<T> {
     const submission =

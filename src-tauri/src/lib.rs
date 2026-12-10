@@ -21,6 +21,7 @@ mod plugin_commands;
 mod plugins;
 mod rpc;
 mod runtime;
+mod session_export;
 mod settings;
 mod storage;
 mod supervisor;
@@ -848,7 +849,8 @@ pub fn run() {
             perform,
             next_events,
             read_content,
-            list_sessions
+            list_sessions,
+            session_export::export_session
         ])
         .on_window_event(|window, event| {
             use tauri::Emitter;

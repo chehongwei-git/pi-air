@@ -7,7 +7,7 @@ export const builtinCommands: Command[] = [
   ['tree', '查看会话树与分支'],
   ['thinking', '设置思考级别', '<level>'],
   ['scoped-models', '配置终端模型轮换范围'],
-  ['export', '导出会话 HTML', '[path.html]'],
+  ['export', '导出会话', '[path.html | path.jsonl]'],
   ['import', '导入并恢复 JSONL 会话', '<path.jsonl>'],
   ['share', '分享会话'],
   ['bug', '向 Pi 开发者报告问题', '[description]'],
@@ -131,7 +131,7 @@ export function commandSupport(
   if (command.source !== 'builtin') return '';
   if (unsupportedBuiltins[command.name]) return '未支持';
   if (command.name === 'settings') return '部分设置';
-  if (command.name === 'export') return '仅 HTML';
+  if (command.name === 'export') return 'HTML / JSONL';
   return '';
 }
 

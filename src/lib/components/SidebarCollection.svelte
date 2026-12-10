@@ -3,8 +3,17 @@
   import type { Desktop } from '../state/desktop.svelte';
   import type { SidebarItem } from '../types';
   import Icon from './Icon.svelte';
-  let { desktop, onclose }: { desktop: Desktop; onclose: () => void } =
-    $props();
+  let {
+    desktop,
+    onclose,
+    onexport,
+    exportBusy,
+  }: {
+    desktop: Desktop;
+    onclose: () => void;
+    onexport: (path: string, title: string, origin: HTMLElement) => void;
+    exportBusy: boolean;
+  } = $props();
   let search = $state('');
   let kind = $state('all');
   let project = $state('*');
@@ -205,14 +214,28 @@
                     所属项目已归档，恢复项目后才会在侧栏显示。
                   </p>{/if}
               </div>
-              <button
-                data-restore
-                aria-label={`恢复${item.kind === 'project' ? '项目' : '会话'} ${desktop.sidebarLabel(item)}`}
-                disabled={desktop.sidebarSaving}
-                onclick={() => {
-                  void restore(item);
-                }}>恢复</button
-              >
+              <div class="item-actions">
+                {#if item.kind === 'session'}
+                  <button
+                    aria-label={`导出会话 ${desktop.sidebarLabel(item)}`}
+                    disabled={exportBusy}
+                    onclick={(event) =>
+                      onexport(
+                        item.path,
+                        desktop.sidebarLabel(item),
+                        event.currentTarget,
+                      )}>导出…</button
+                  >
+                {/if}
+                <button
+                  data-restore
+                  aria-label={`恢复${item.kind === 'project' ? '项目' : '会话'} ${desktop.sidebarLabel(item)}`}
+                  disabled={desktop.sidebarSaving}
+                  onclick={() => {
+                    void restore(item);
+                  }}>恢复</button
+                >
+              </div>
             </li>
           {/each}
         </ul>
@@ -346,6 +369,12 @@
     gap: 14px;
     padding: 20px 0;
     border-bottom: 1px solid var(--border);
+  }
+  .item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
   }
   .item-icon {
     padding: 10px;

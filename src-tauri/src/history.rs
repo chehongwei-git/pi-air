@@ -25,7 +25,7 @@ pub struct Catalog {
 }
 
 /// 连接前检查历史所属项目，最多读取 64 KiB 会话头，不扫描长正文。
-pub fn session_cwd(path: &str) -> Result<String> {
+pub fn session_cwd(path: impl AsRef<std::path::Path>) -> Result<String> {
     let mut header = String::new();
     BufReader::new(fs::File::open(path)?)
         .take(65_536)

@@ -7,9 +7,13 @@
     desktop,
     onrename,
     onlocate,
+    onexport,
+    exportBusy,
   }: {
     desktop: Desktop;
     onlocate?: (path: string, origin: HTMLElement) => void;
+    onexport: (path: string, title: string, origin: HTMLElement) => void;
+    exportBusy: boolean;
     onrename: (
       kind: SidebarItem['kind'],
       path: string,
@@ -143,7 +147,9 @@
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
       const buttons = [
-        ...(menu?.querySelectorAll<HTMLButtonElement>('button') ?? []),
+        ...(menu?.querySelectorAll<HTMLButtonElement>(
+          'button:not(:disabled)',
+        ) ?? []),
       ];
       const index = buttons.indexOf(
         document.activeElement as HTMLButtonElement,
@@ -181,6 +187,16 @@
           close(false);
           if (target && trigger) onlocate?.(target.path, trigger);
         }}>项目目录…</button
+      >
+    {/if}
+    {#if target.kind === 'session'}
+      <button
+        role="menuitem"
+        disabled={exportBusy}
+        onclick={() => {
+          close(false);
+          if (target && trigger) onexport(target.path, target.label, trigger);
+        }}>导出会话…</button
       >
     {/if}
     <button
