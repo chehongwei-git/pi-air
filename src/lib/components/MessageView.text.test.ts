@@ -25,6 +25,32 @@ function props(message: Partial<Message> = {}) {
     read: vi.fn().mockResolvedValue({ text: '完整内容', next: 4, done: true }),
   };
 }
+it('shows Chinese dates with 24-hour local time and omits unavailable dates', async () => {
+  const p = props({ text: '消息' });
+  const view = render(MessageView, p);
+  expect(view.queryByRole('time')).toBeNull();
+
+  const evening = new Date(2026, 9, 10, 21, 59);
+  await view.rerender({
+    message: { ...p.message, timestamp: evening.getTime() },
+  });
+  expect(view.getByText('10月10日 21:59')).toHaveAttribute(
+    'datetime',
+    evening.toISOString(),
+  );
+
+  await view.rerender({
+    message: {
+      ...p.message,
+      role: 'assistant',
+      timestamp: new Date(2026, 0, 2, 0, 5).getTime(),
+    },
+  });
+  expect(view.getByText('1月2日 00:05')).toBeVisible();
+
+  await view.rerender({ message: { ...p.message, timestamp: Infinity } });
+  expect(view.queryByRole('time')).toBeNull();
+});
 it('only mounts a bounded user preview and preserves the original message for copying', async () => {
   const p = props();
   const view = render(MessageView, p);

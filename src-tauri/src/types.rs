@@ -146,6 +146,8 @@ pub struct ProcessInfo {
 pub struct Message {
     pub id: String,
     pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<i64>,
     pub text: String,
     pub thinking: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

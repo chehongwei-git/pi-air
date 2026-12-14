@@ -303,6 +303,7 @@ impl Projection {
             presentation: (role == "assistant").then(|| "answer".into()),
             process: self.process.clone(),
             role,
+            timestamp: value["timestamp"].as_i64(),
             text: preview(&text, 64 * 1024),
             thinking: preview(&thinking, 64 * 1024),
             text_parts: self.text_presentations.project(value, false, store)?,
@@ -356,6 +357,7 @@ impl Projection {
                     Message {
                         id,
                         role: "assistant".into(),
+                        timestamp: None,
                         images: vec![],
                         text: String::new(),
                         thinking: String::new(),
@@ -510,6 +512,7 @@ impl Projection {
                     Message {
                         id,
                         role: "toolResult".into(),
+                        timestamp: None,
                         images: vec![],
                         text: preview(&text, 64 * 1024),
                         thinking: String::new(),

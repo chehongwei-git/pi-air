@@ -66,6 +66,18 @@
   let body = $state<HTMLDivElement>();
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout>;
+  let messageTime = $derived.by(() => {
+    if (message.timestamp == null) return;
+    const date = new Date(message.timestamp);
+    if (!Number.isFinite(date.getTime())) return;
+    // 按本地时区取值，固定中文日期与 24 小时制的显示格式。
+    const hour = String(date.getHours()).padStart(2, '0');
+    const minute = String(date.getMinutes()).padStart(2, '0');
+    return {
+      label: `${date.getMonth() + 1}月${date.getDate()}日 ${hour}:${minute}`,
+      iso: date.toISOString(),
+    };
+  });
   let copying = $state(false);
   let hasFiles = $derived(
     message.role === 'user' &&
@@ -401,6 +413,11 @@
     {#if message.status === 'error'}<small class="error-text"
         >回答未完成，请检查连接或模型配置。</small
       >{/if}
+    {#if messageTime}
+      <time class="message-time" datetime={messageTime.iso}
+        >{messageTime.label}</time
+      >
+    {/if}
     <!-- 工具调用旁可能有仅含空白的助手消息，不为其显示无内容可复制的操作栏。 -->
     {#if message.status !== 'streaming' && (message.text.trim() || message.images?.length)}<div
         class="message-actions"
@@ -429,6 +446,14 @@
 </article>
 
 <style>
+  .message-time {
+    display: block;
+    margin-top: 0.35rem;
+    color: var(--muted);
+    font-size: 0.7rem;
+    line-height: 1.2;
+  }
+
   /* flex 子项需要显式允许收缩，否则长技能名会在窄窗口撑出正文边界。 */
   .skill-message-parts {
     min-width: 0;

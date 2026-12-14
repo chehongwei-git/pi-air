@@ -184,6 +184,8 @@ export interface MessageTextPart {
 export interface Message {
   id: string;
   role: string;
+  /** Pi 原始消息时间戳（Unix 毫秒）；旧会话可能没有。 */
+  timestamp?: number;
   text: string;
   thinking: string;
   textParts?: MessageTextPart[];
