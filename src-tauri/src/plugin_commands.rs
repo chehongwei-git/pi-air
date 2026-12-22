@@ -54,6 +54,17 @@ pub async fn run(
     project: Option<&Path>,
     request: Request,
 ) -> Result<Value> {
+    run_with_registry(settings, home, project, request, None).await
+}
+
+/// 仅为已核对版本的 npm 更新指定子进程源，不写用户或项目的 npm 配置。
+pub(crate) async fn run_with_registry(
+    settings: &Settings,
+    home: &Path,
+    project: Option<&Path>,
+    request: Request,
+    registry: Option<&str>,
+) -> Result<Value> {
     let args = match request.action.as_str() {
         "update-self" if project.is_none() => vec!["update", "--self"],
         "install" => {
@@ -80,6 +91,11 @@ pub async fn run(
     };
     let spec = platform::discover(settings)?;
     let mut cmd = platform::command(&spec, settings)?;
+    if let Some(registry) = registry {
+        // Unix 环境变量区分大小写，避免继承的同名大写配置覆盖本次选择。
+        cmd.env_remove("NPM_CONFIG_REGISTRY")
+            .env("npm_config_registry", registry);
+    }
     cmd.args(args)
         .current_dir(project.unwrap_or(home))
         .stdin(Stdio::null())

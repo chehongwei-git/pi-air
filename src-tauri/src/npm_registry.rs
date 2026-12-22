@@ -5,7 +5,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
-const REGISTRY: &str = "https://registry.npmjs.org/";
+pub(crate) const REGISTRY: &str = "https://registry.npmjs.org/";
+pub(crate) const MIRROR: &str = "https://registry.npmmirror.com/";
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Package {
@@ -119,8 +120,8 @@ pub(crate) fn client() -> Result<Client> {
         .build()
         .map_err(|_| fail("无法创建 npm 查询连接"))
 }
-fn endpoint(name: &str, selected: &str) -> Result<Url> {
-    let mut url = Url::parse(REGISTRY).map_err(|_| fail("npm 源无效"))?;
+fn endpoint(registry: &str, name: &str, selected: &str) -> Result<Url> {
+    let mut url = Url::parse(registry).map_err(|_| fail("npm 源无效"))?;
     url.path_segments_mut()
         .map_err(|_| fail("npm 源无效"))?
         .pop_if_empty()
@@ -189,10 +190,12 @@ fn project(value: &Value) -> Option<Package> {
 }
 pub(crate) async fn detail_with(
     client: &Client,
+    registry: &str,
     name: &str,
     selected: &str,
 ) -> Result<Option<Package>> {
-    let Some(value) = fetch(client, endpoint(name, selected)?, 5 * 1024 * 1024).await? else {
+    let Some(value) = fetch(client, endpoint(registry, name, selected)?, 5 * 1024 * 1024).await?
+    else {
         return Ok(None);
     };
     let mut package = project(&value).ok_or_else(|| fail("npm 包信息缺少有效名称或版本"))?;
@@ -207,7 +210,7 @@ pub async fn detail(name: String, selected: String) -> Result<Package> {
     if !package_name(&name) || !selector(&selected) || selected.len() > 128 {
         return Err(fail("包名或版本格式无效"));
     }
-    detail_with(&client()?, &name, &selected)
+    detail_with(&client()?, REGISTRY, &name, &selected)
         .await?
         .ok_or_else(|| fail("未找到该包或版本"))
 }
@@ -236,7 +239,7 @@ pub async fn search(value: String) -> Result<Search> {
     let client = client()?;
     let exact = async {
         match spec(value) {
-            Some((name, selected)) => detail_with(&client, name, selected).await,
+            Some((name, selected)) => detail_with(&client, REGISTRY, name, selected).await,
             None => Ok(None),
         }
     };
@@ -322,7 +325,7 @@ mod tests {
     }
     #[test]
     fn scoped_url_is_one_segment() {
-        let url = endpoint("@example/tools", "1.0.0").unwrap();
+        let url = endpoint(REGISTRY, "@example/tools", "1.0.0").unwrap();
         assert_eq!(url.host_str(), Some("registry.npmjs.org"));
         assert!(url.as_str().contains("@example%2Ftools/1.0.0"));
     }

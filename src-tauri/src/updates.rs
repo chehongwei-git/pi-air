@@ -91,6 +91,39 @@ async fn check_pi(settings: &Settings, client: &reqwest::Client) -> Result<Optio
     update(None, "Pi".into(), installed, latest.trim())
 }
 
+/// 国内源能满足最低版本时不访问官方源；只在只读阶段回退，避免重复执行安装脚本。
+async fn select_registry<F, Fut>(
+    minimum: &Version,
+    mut lookup: F,
+) -> Option<(&'static str, Version)>
+where
+    F: FnMut(&'static str) -> Fut,
+    Fut: std::future::Future<Output = Option<Version>>,
+{
+    for registry in [npm_registry::MIRROR, npm_registry::REGISTRY] {
+        if let Some(version) = lookup(registry).await {
+            if !version.cmp_precedence(minimum).is_lt() {
+                return Some((registry, version));
+            }
+        }
+    }
+    None
+}
+
+async fn resolve_package(
+    client: &reqwest::Client,
+    name: &str,
+    tag: &str,
+    minimum: &Version,
+) -> Result<(&'static str, Version)> {
+    select_registry(minimum, |registry| async move {
+        npm_registry::detail_with(client, registry, name, tag)
+            .await.ok()??.version.parse().ok()
+    })
+    .await
+    .ok_or_else(|| fail(&format!("国内镜像和 npm 官方源均未能确认 {name}@{tag} 可提供 {minimum} 或更高版本，请稍后重新检查")))
+}
+
 async fn check_packages(
     home: &Path,
     project: Option<&Path>,
@@ -126,12 +159,11 @@ async fn check_packages(
         for (source, name, tag, installed) in batch.iter().cloned() {
             let client = client.clone();
             pending.spawn(async move {
-                let result = match npm_registry::detail_with(&client, &name, &tag).await {
-                    Ok(Some(package)) => {
-                        update(Some(source), name.clone(), installed, &package.version)
-                    }
-                    Ok(None) | Err(_) => Err(fail("无法查询 npm 版本")),
-                };
+                let result = resolve_package(&client, &name, &tag, &installed)
+                    .await
+                    .and_then(|(_, latest)| {
+                        update(Some(source), name.clone(), installed, &latest.to_string())
+                    });
                 (name, result)
             });
         }
@@ -203,7 +235,17 @@ pub async fn apply(
         }
     }
     if probe().await?.cmp_precedence(&expected).is_lt() {
-        plugin_commands::run(
+        // 检查后镜像可能尚未同步或已不可用，执行前按用户确认的版本重新选源。
+        let registry = if let Some((name, tag)) = source.as_deref().and_then(npm_target) {
+            Some(
+                resolve_package(&npm_registry::client()?, name, tag, &expected)
+                    .await?
+                    .0,
+            )
+        } else {
+            None
+        };
+        plugin_commands::run_with_registry(
             settings,
             home,
             project,
@@ -216,15 +258,17 @@ pub async fn apply(
                 .into(),
                 source: source.clone().unwrap_or_default(),
             },
+            registry,
         )
         .await?;
     }
     // CLI 可能因信任、离线或 registry 缓存没有安装目标版本，必须复核磁盘。
     let current = probe().await?;
     if current.cmp_precedence(&expected).is_lt() {
-        return Err(fail(
-            "尚未检测到目标版本，请重新检查或在终端查看 Pi 更新结果",
-        ));
+        let target = source.as_deref().unwrap_or("Pi");
+        return Err(fail(&format!(
+            "{target} 当前版本为 {current}，未达到目标版本 {expected}。请重新检查更新，或在终端核对 Pi 的安装来源和更新结果。"
+        )));
     }
     Ok(if source.is_some() {
         format!("插件已更新至 {current}。重新连接 Pi 后生效。")
@@ -236,6 +280,30 @@ pub async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn mirror_first_and_fallback_only_when_needed() {
+        use npm_registry::{MIRROR, REGISTRY};
+        let target = Version::new(0, 1, 5);
+        for (mirror, official, chosen, calls) in [
+            (Some(5), None, Some(MIRROR), vec![MIRROR]),
+            (Some(6), Some(7), Some(MIRROR), vec![MIRROR]),
+            (Some(4), Some(5), Some(REGISTRY), vec![MIRROR, REGISTRY]),
+            (None, Some(5), Some(REGISTRY), vec![MIRROR, REGISTRY]),
+            (Some(4), None, None, vec![MIRROR, REGISTRY]),
+            (None, None, None, vec![MIRROR, REGISTRY]),
+        ] {
+            let mut seen = vec![];
+            let result = select_registry(&target, |registry| {
+                seen.push(registry);
+                let patch = if registry == MIRROR { mirror } else { official };
+                std::future::ready(patch.map(|p| Version::new(0, 1, p)))
+            })
+            .await;
+            assert_eq!(result.map(|(registry, _)| registry), chosen);
+            assert_eq!(seen, calls);
+        }
+    }
 
     #[test]
     fn only_floating_npm_tags_are_checked() {
