@@ -1,6 +1,6 @@
 # pi-air
 
-<img width="3840" height="2088" alt="image" src="https://github.com/user-attachments/assets/d07ef884-ad63-45f7-aa6e-199276cb7437" />
+<img width="1916" height="1005" alt="image" src="https://github.com/user-attachments/assets/aaf5f18c-3e86-47e6-8dc2-65cf7fca0a16" />
 
 
 **为本机 Pi 提供轻量的桌面工作区。**
