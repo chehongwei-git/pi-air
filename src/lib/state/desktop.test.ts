@@ -8,6 +8,28 @@ function fixture(action: Bridge['action']) {
   return new Desktop({ ...bridge, action });
 }
 describe('desktop business behavior', () => {
+  it('connecting 统一覆盖准备、恢复、启动阶段与连接阶段文案', () => {
+    const desktop = fixture(vi.fn() as Bridge['action']);
+    expect(desktop.connecting).toBe(false);
+    desktop.preparing = true;
+    expect(desktop.connecting).toBe(true);
+    desktop.preparing = false;
+    desktop.restoring = true;
+    expect(desktop.connecting).toBe(true);
+    desktop.restoring = false;
+    desktop.connection = 'starting';
+    expect(desktop.connecting).toBe(true);
+    desktop.connection = 'disconnected';
+    // 异步窗口：connection 仍为 disconnected 但阶段文案已开始表示连接过程。
+    desktop.connectionPhase = '正在连接';
+    expect(desktop.connecting).toBe(true);
+    desktop.connectionPhase = '';
+    expect(desktop.connecting).toBe(false);
+    desktop.connection = 'failed';
+    expect(desktop.connecting).toBe(false);
+    desktop.connection = 'ready';
+    expect(desktop.connecting).toBe(false);
+  });
   it('restores the entire read window offscreen and commits once using the latest reading position', async () => {
     let finish!: (value: unknown) => void;
     const old = {

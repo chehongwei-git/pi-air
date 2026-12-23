@@ -2103,6 +2103,16 @@ test('冷启动直接新建项目会自动准备，慢连接期间保留输入�
   await page.getByRole('button', { name: /新建项目/ }).click();
   const input = page.getByRole('textbox', { name: '消息输入', exact: true });
   await expect(page.getByText('正在准备 Pi', { exact: true })).toBeVisible();
+  // 准备期间不显示连接入口，避免异步窗口闪现。
+  await expect(
+    page.getByRole('button', { name: '连接 Pi', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toHaveCount(0);
   await expect(input).toBeEnabled();
   await input.fill('连接期间继续编辑');
   await expect(
@@ -2128,6 +2138,15 @@ test('冷启动直接新建项目会自动准备，慢连接期间保留输入�
     (window as any).releaseConnection();
   });
   await expect(page.getByText('已连接', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '连接 Pi', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toHaveCount(0);
   await expect(input).toHaveValue('连接期间继续编辑');
   const after = await input.boundingBox();
   expect(after?.y).toBeCloseTo(before!.y, 0);
@@ -2169,6 +2188,19 @@ test('新项目目录读取失败可就地重试，连接成功且草稿不丢�
   });
   await page.goto('/');
   await expect(page.getByText('连接失败', { exact: true })).toBeVisible();
+  // 未选择项目时只显示选择项目文件夹，不出现连接入口。
+  await expect(
+    page.getByRole('button', { name: '选择项目文件夹', exact: true }).last(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '连接 Pi', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toHaveCount(0);
   await page.evaluate(() => {
     (window as any).failModels = true;
   });
@@ -2178,6 +2210,15 @@ test('新项目目录读取失败可就地重试，连接成功且草稿不丢�
     .click();
   await page.getByRole('button', { name: /新建项目/ }).click();
   await expect(page.getByText('已连接', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '连接 Pi', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '消息输入', exact: true });
   await input.fill('目录错误仍保留');
   await page.getByRole('button', { name: '模型', exact: true }).click();
@@ -2207,6 +2248,57 @@ test('新项目目录读取失败可就地重试，连接成功且草稿不丢�
         ).length,
     ),
   ).toBe(before);
+});
+
+test('新建项目准备失败结算后保留原因与重试入口，重试成功且草稿不丢', async ({
+  page,
+}) => {
+  await mock(page, 0, true);
+  await page.addInitScript(() => {
+    (window as any).failConnectionOnce = true;
+  });
+  await page.goto('/');
+  await expect(page.getByText('连接失败', { exact: true })).toBeVisible();
+  // 冷启动失败已消耗一次失败，再让新建项目的准备失败一次。
+  await page.evaluate(() => {
+    (window as any).failConnectionOnce = true;
+  });
+  await page.locator('.nav-new').click();
+  await page
+    .getByRole('button', { name: '选择新对话项目', exact: true })
+    .click();
+  await page.getByRole('button', { name: /新建项目/ }).click();
+  await expect(
+    page.locator('.project-connection-actions p[role="alert"]'),
+  ).toContainText('找不到 Pi，请检查启动路径');
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '连接 Pi', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toBeVisible();
+  const input = page.getByRole('textbox', { name: '消息输入', exact: true });
+  await input.fill('失败后保留的草稿');
+  await page.getByRole('button', { name: '重试连接', exact: true }).click();
+  await expect(page.getByText('已连接', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('失败后保留的草稿');
+  await expect(
+    page.getByRole('button', { name: '重试连接', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      (window as any).ipcCalls.some(
+        (call: any) =>
+          call.command === 'submit_new_task' || call.action?.type === 'prompt',
+      ),
+    ),
+  ).toBe(false);
 });
 
 test('welcome, project, conversation, send and shortcuts', async ({ page }) => {

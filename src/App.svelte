@@ -1440,11 +1440,11 @@
             class="connection"
             role="status"
             class:connected={desktop.connection === 'ready' &&
-              !desktop.preparing}
+              !desktop.connecting}
             ><span class="status-dot"></span>{desktop.preparing
               ? '正在准备 Pi'
               : desktop.connectionPhase ||
-                (desktop.restoring || desktop.connection === 'starting'
+                (desktop.connecting
                   ? '准备中'
                   : desktop.connection === 'ready'
                     ? '已连接'
@@ -1529,7 +1529,7 @@
                   ><Icon name="folder" size={18} />选择项目文件夹</button
                 >{/if}
               <!-- 主动新建自动准备；失败保留输入，并在当前页面重试。 -->
-              {#if displayProject && !desktop.preparing && (desktop.connection === 'disconnected' || desktop.connection === 'failed') && (desktop.newChatProject === null || desktop.preparationRequested)}<div
+              {#if displayProject && !desktop.connecting && (desktop.connection === 'disconnected' || desktop.connection === 'failed') && (desktop.newChatProject === null || desktop.preparationRequested)}<div
                   class="project-connection-actions"
                 >
                   {#if desktop.error}<p role="alert">{desktop.error}</p>{/if}

@@ -135,6 +135,15 @@ export class Desktop {
         this.connectionPhase = label;
       }, 200);
   }
+  /** 顶栏状态与欢迎区入口共用的“准备中/连接中”判断，避免两处条件不一致导致按钮闪现。 */
+  get connecting(): boolean {
+    return (
+      this.preparing ||
+      this.restoring ||
+      this.connection === 'starting' ||
+      !!this.connectionPhase
+    );
+  }
   waitingToSend = $state(false);
   private content = new SessionContent();
   private suppressTranscript = false;
