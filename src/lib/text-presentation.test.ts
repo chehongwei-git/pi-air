@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  copyText,
   fullText,
   localTextParts,
   textPreview,
@@ -29,6 +30,65 @@ describe('text presentation', () => {
     expect(textRanges(parts, 'changed')).toBeUndefined();
     expect(textPreview('😀'.repeat(500))).toBe('😀'.repeat(360));
     expect(textPreview('a\r\n'.repeat(12))).toBe(Array(6).fill('a').join('\n'));
+  });
+  it('copies only the user request when a skill wrapper is present, including paged request parts', async () => {
+    const source = {
+      role: 'user',
+      text: '<skill name="demo" location="/skills/SKILL.md">\n规则\n</skill>\n\n请整理',
+      truncated: true,
+      contentRef: 'raw',
+      textParts: [
+        {
+          kind: 'skill' as const,
+          id: 'skill',
+          text: '',
+          chars: 100,
+          contentRef: 'raw',
+          truncated: true,
+          skill: {
+            name: 'demo',
+            location: '/skills/SKILL.md',
+            text: '',
+            contentRef: 'instructions',
+            truncated: true,
+          },
+        },
+        {
+          kind: 'text' as const,
+          id: 'skill-request',
+          text: '请整理',
+          chars: 3,
+          contentRef: 'request',
+          truncated: true,
+        },
+      ],
+    };
+    const read = vi.fn(async (id: string, offset: number) => ({
+      text: id === 'request' ? (offset ? '文档' : '请整理') : '不应读取',
+      next: offset ? 6 : 3,
+      done: !!offset,
+    }));
+    expect(await copyText(source, read)).toBe('请整理文档');
+    expect(read.mock.calls.every(([id]) => id === 'request')).toBe(true);
+    // 只有技能包装没有任务时复制空字符串，而不是复制技能说明或回退为普通正文。
+    expect(
+      await copyText(
+        {
+          role: 'user',
+          text: '<skill name="demo" location="/skills/SKILL.md">\n规则\n</skill>',
+          truncated: false,
+          contentRef: null,
+          textParts: [source.textParts[0]],
+        },
+        read,
+      ),
+    ).toBe('');
+    // 任务读取失败必须报错，不能把截断预览当成全文复制。
+    await expect(
+      copyText(source, async () => {
+        throw new Error('读取失败');
+      }),
+    ).rejects.toThrow('读取失败');
   });
   it('copies the full paged source and rejects partial, stale and nonadvancing reads', async () => {
     const source = { text: 'preview', truncated: true, contentRef: 'ref' };

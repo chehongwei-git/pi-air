@@ -1,4 +1,4 @@
-<!-- 技能仅改变展示；说明按需读取，包装原文仍由消息复制和编辑流程保留。 -->
+<!-- 技能仅改变展示；说明按需读取，包装原文由编辑恢复保留，复制消息只取任务正文。 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';

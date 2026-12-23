@@ -12,7 +12,7 @@
   import SkillCard from './SkillCard.svelte';
   import MessageFiles from './MessageFiles.svelte';
   import { foldable } from '../draft-parts';
-  import { fullText } from '../text-presentation';
+  import { copyText } from '../text-presentation';
   import type { ContentPage, Message, MessageTextPart } from '../types';
   import Icon from './Icon.svelte';
   /** onfull 打开分块正文，onload 只读取有界预览；不向组件暴露本地路径。 */
@@ -135,7 +135,7 @@
     if (copying) return;
     copying = true;
     try {
-      await copy(await fullText(message, read));
+      await copy(await copyText(message, read));
     } catch (cause) {
       onerror(String(cause));
     } finally {

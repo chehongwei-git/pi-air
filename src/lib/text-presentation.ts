@@ -86,6 +86,32 @@ export function textPreview(text: string): string {
     .slice(0, 360)
     .join('');
 }
+/**
+ * 复制消息只取用户实际输入的任务正文；Skill 包装与说明仅用于展示、模型输入和编辑恢复。
+ * 读取任何保留片段失败都会抛出，绝不退化为复制截断预览。
+ */
+export async function copyText(
+  source: Pick<
+    Message,
+    'role' | 'text' | 'contentRef' | 'truncated' | 'textParts'
+  >,
+  read: (id: string, offset: number) => Promise<ContentPage>,
+  active = () => true,
+): Promise<string> {
+  const parts = source.textParts;
+  if (
+    source.role !== 'user' ||
+    !parts?.some((part) => part.kind === 'skill' && part.skill)
+  )
+    return fullText(source, read, active);
+  let text = '';
+  for (const part of parts) {
+    if (part.kind === 'skill' && part.skill) continue;
+    text += await fullText(part, read, active);
+  }
+  // Pi 在包装与任务之间插入空行分隔；去掉该分隔，避免复制结果以空行开头。
+  return text.replace(/^(?:\r?\n)+/, '');
+}
 /** 分页读取校验前进并让出主线程；引用失效或取消不返回伪装成全文的预览。 */
 export async function fullText(
   source: Pick<Message, 'text' | 'contentRef' | 'truncated'>,

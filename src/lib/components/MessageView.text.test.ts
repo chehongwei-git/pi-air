@@ -177,7 +177,7 @@ it('renders sent references as read-only cards while retaining raw message copyi
     text,
   );
 });
-it('folds skill instructions without hiding the request and preserves copy/edit originals', async () => {
+it('folds skill instructions without hiding the request and copies only the request while preserving edit originals', async () => {
   const wrapper =
     '<skill name="docx" location="C:\\skills\\SKILL.md">\n说明\n</skill>';
   const request = '\n\n请整理文档';
@@ -237,9 +237,8 @@ it('folds skill instructions without hiding the request and preserves copy/edit 
     expect(view.getByRole('button', { name: /查看说明/ })).toHaveFocus(),
   );
   await fireEvent.click(view.getByRole('button', { name: '复制消息' }));
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith(wrapper + request),
-  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('请整理文档'));
+  expect(writeText).not.toHaveBeenCalledWith(wrapper + request);
   const draft = await restoreMessageDraft(p.message, p.read);
   expect(draft.text).toBe(wrapper + request);
 });
