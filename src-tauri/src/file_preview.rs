@@ -254,6 +254,27 @@ pub fn openable(project: &str, value: &str, approved: bool) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// “打开所在目录”只把目标交给系统文件管理器定位并选中，不执行文件本身，
+/// 因此跳过 can_open 文档白名单；但路径合法性、项目外授权与错误信息仍与预览一致。
+pub fn revealable(project: &str, value: &str, approved: bool) -> Result<PathBuf> {
+    let (root, path) = resolve(project, value).map_err(|error| {
+        if error.code == "IO" {
+            AppError::new("FILE", "文件或所在目录不存在，或无法访问")
+        } else {
+            error
+        }
+    })?;
+    if !path.starts_with(&root) && !approved {
+        return Err(AppError::new("FILE", "请先确认访问项目外文件"));
+    }
+    let metadata = fs::metadata(&path)
+        .map_err(|_| AppError::new("FILE", "文件或所在目录不存在，或无法访问"))?;
+    if !metadata.is_file() && !metadata.is_dir() {
+        return Err(AppError::new("FILE", "仅支持普通文件和目录"));
+    }
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +312,29 @@ mod tests {
         for script in ["run.js", "run.py", "run.cmd", "run.lnk"] {
             fs::write(root.join(script), "unsafe").unwrap();
             assert!(openable(project, script, false).is_err());
+        }
+        // 打开所在目录不执行文件，脚本、二进制、无后缀文件都应允许，且不影响 openable 白名单。
+        fs::write(root.join("无后缀"), "plain").unwrap();
+        for path in ["run.sh", "run.js", "binary.bin", "无后缀"] {
+            assert!(revealable(project, path, false).is_ok());
+            // 打开所在目录放宽不影响系统打开的白名单。
+            assert!(openable(project, path, false).is_err());
+        }
+        assert!(revealable(project, "中文.txt", false).is_ok());
+        assert!(openable(project, "中文.txt", false).is_ok());
+        // 项目外路径仍需先确认，确认后只返回规范路径，不读取正文。
+        assert_eq!(
+            revealable(project, "../outside.txt", false)
+                .unwrap_err()
+                .message,
+            "请先确认访问项目外文件"
+        );
+        assert!(revealable(project, "../outside.txt", true).is_ok());
+        // 网络路径与不存在路径均返回 FILE 错误，便于前端就地反馈。
+        for path in ["//server/share", "missing.txt"] {
+            let error = revealable(project, path, false).unwrap_err();
+            assert_eq!(error.code, "FILE");
+            assert!(!error.message.is_empty());
         }
         fs::write(root.join("image.png"), b"\x89PNG\r\n\x1a\nfixture").unwrap();
         let image = preview(project, "image.png", false).unwrap();
@@ -334,6 +378,9 @@ mod tests {
             let error = resolve(project, path).unwrap_err();
             assert_eq!(error.code, "FILE");
             assert!(error.message.starts_with("文件路径无效"));
+            let reveal = revealable(project, path, false).unwrap_err();
+            assert_eq!(reveal.code, "FILE");
+            assert!(reveal.message.starts_with("文件路径无效"));
         }
     }
     #[cfg(unix)]

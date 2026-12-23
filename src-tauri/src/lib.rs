@@ -782,6 +782,26 @@ async fn open_message_file(
     .await
     .map_err(|_| AppError::new("FILE", "系统打开任务失败"))?
 }
+/// 在系统文件管理器中定位并选中文件，不交给默认应用执行，因此不受文档白名单限制。
+/// 插件按平台实现：Windows 使用资源管理器选中项，macOS 激活 Finder 选中，
+/// Linux 优先 FileManager1 并回退桌面 portal；失败由前端就地反馈。
+#[tauri::command]
+async fn reveal_message_file(
+    app: tauri::AppHandle,
+    project: String,
+    path: String,
+    approved: bool,
+) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    tokio::task::spawn_blocking(move || {
+        let path = file_preview::revealable(&project, &path, approved)?;
+        app.opener()
+            .reveal_item_in_dir(path.as_path())
+            .map_err(|error| AppError::new("FILE", format!("无法打开所在目录：{error}")))
+    })
+    .await
+    .map_err(|_| AppError::new("FILE", "打开所在目录任务失败"))?
+}
 
 /// 统一安装受限插件和命令；关闭窗口必须先 await 自有进程回收。
 pub fn run() {
@@ -831,6 +851,7 @@ pub fn run() {
             paste_files,
             preview_file,
             open_message_file,
+            reveal_message_file,
             read_dropped_files,
             save_settings,
             get_model_config,

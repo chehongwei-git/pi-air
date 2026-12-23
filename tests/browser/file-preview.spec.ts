@@ -15,13 +15,24 @@ for (const narrow of [false, true]) {
             command === 'plugin:opener|open_url'
           )
             return;
+          if (command === 'reveal_message_file') {
+            // 首次打开所在目录失败，用于验证就地错误反馈、内容保留与再次点击重试。
+            if (
+              args.path === 'docs/报告.pdf' &&
+              !(window as any).revealFailed
+            ) {
+              (window as any).revealFailed = true;
+              throw new Error('无法打开所在目录：文件管理器不可用');
+            }
+            return;
+          }
           if (command !== 'preview_file') throw new Error(command);
           // 首次读取失败后重试，仍须使用去掉 URL 前缀及行号的 Windows 路径。
           if (args.path === 'C:/work/说明 a.ts' && windowsAttempts++ === 0)
             throw new Error('文件暂时无法读取');
           if (args.path.includes('missing'))
             throw new Error('文件不存在，请检查路径');
-          if (args.path.startsWith('../'))
+          if (args.path.startsWith('../') && !args.approved)
             return {
               path: '/outside.txt',
               kind: 'approval',
@@ -168,6 +179,49 @@ for (const narrow of [false, true]) {
         approved: false,
       },
     });
+    // 打开所在目录：失败时保留当前预览并就地反馈，再次点击即可重试成功。
+    const reveal = page.getByRole('button', { name: '打开所在目录' });
+    await reveal.click();
+    await expect(page.getByRole('alert')).toContainText(
+      '无法打开所在目录：文件管理器不可用',
+    );
+    await expect(
+      page.getByText('此格式暂不提供内嵌预览', { exact: false }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => (window as any).calls.at(-1))).toEqual({
+      command: 'reveal_message_file',
+      args: {
+        project: '/fixture-project',
+        path: 'docs/报告.pdf',
+        approved: false,
+      },
+    });
+    await page.screenshot({
+      path: `test-results/file-preview-reveal-${narrow ? 'narrow-dark' : 'wide-light'}.png`,
+    });
+    await reveal.click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(reveal).toBeFocused();
+    // 项目外未授权时不提供打开所在目录；批准后请求携带 approved=true。
+    await page.getByRole('button', { name: '关闭预览' }).click();
+    await page.getByRole('link', { name: '项目外', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: '允许本次访问' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '打开所在目录' }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: '允许本次访问' }).click();
+    await page.getByRole('button', { name: '打开所在目录' }).click();
+    expect(await page.evaluate(() => (window as any).calls.at(-1))).toEqual({
+      command: 'reveal_message_file',
+      args: {
+        project: '/fixture-project',
+        path: '../outside.txt',
+        approved: true,
+      },
+    });
+    await page.getByRole('button', { name: '关闭预览' }).click();
     await expect(page.locator('dialog')).toHaveCount(0);
     for (const [name, selector] of [
       ['说明', '.file-body > .markdown'],
@@ -176,7 +230,8 @@ for (const narrow of [false, true]) {
       ['项目外', '.file-notice'],
       ['长路径', '.file-body > .markdown'],
     ]) {
-      await page.getByRole('button', { name: '关闭预览' }).click();
+      if (name !== '说明')
+        await page.getByRole('button', { name: '关闭预览' }).click();
       await page.getByRole('link', { name, exact: true }).click();
       await expect(page.locator(selector).first()).toBeVisible();
       const bounds = await page.locator('.file-preview-panel').boundingBox();

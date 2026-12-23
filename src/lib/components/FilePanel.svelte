@@ -17,6 +17,7 @@
   let approved = $state(false);
   let revision = $state(0);
   let opening = $state(false);
+  let revealing = $state(false);
   let source = $state(false);
   // 有行号的引用优先显示源码；用户随后仍可切回排版。
   $effect(() => {
@@ -95,6 +96,23 @@
       opening = false;
     }
   }
+  // 打开所在目录只交给系统文件管理器定位并选中，不执行文件；失败保留当前预览并就地反馈。
+  async function reveal() {
+    if (revealing || !preview || preview.kind === 'approval') return;
+    revealing = true;
+    error = '';
+    try {
+      await invoke('reveal_message_file', {
+        project,
+        path: target.path,
+        approved,
+      });
+    } catch (cause) {
+      error = errorMessage(cause);
+    } finally {
+      revealing = false;
+    }
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(preview?.path ?? target.path);
@@ -157,6 +175,12 @@
     </div>
   {:else if preview}
     <div class="file-toolbar">
+      {#if preview.kind !== 'directory'}<button
+          class="text-button"
+          disabled={revealing}
+          onclick={() => void reveal()}
+          >{revealing ? '正在打开…' : '打开所在目录'}</button
+        >{/if}
       {#if preview.canOpen}<button
           class="text-button"
           disabled={opening}

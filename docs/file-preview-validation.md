@@ -1,5 +1,29 @@
 # 对话文件预览验证记录
 
+## 打开所在目录
+
+文件预览工具栏新增“打开所在目录”：由系统文件管理器打开所在目录并选中该文件，不交给默认应用执行。仅 text／image／other 预览显示，目录预览保留原有“在文件管理器中打开”，不重复添加；项目外未授权（approval）时不显示，批准后请求携带 `approved=true`。点击后按钮变为“正在打开…”并禁用防止重复触发，失败在面板现有错误区域就地反馈、保留当前预览内容，可直接再次点击重试。
+
+宿主新增 `reveal_message_file(project, path, approved)`，经 `file_preview::revealable` 复用 `resolve()` 的路径合法性、网络路径拒绝与项目外授权校验，不读取文件正文，也不改变 `can_open` 文档白名单和“使用系统默认应用打开”的行为，因此脚本、可执行权限文件、二进制与无后缀文件均可打开所在目录。实现使用已有 `tauri-plugin-opener` 的 `reveal_item_in_dir`（Windows 资源管理器选中、macOS 激活 Finder 选中、Linux FileManager1／桌面 portal），不新增前端 opener 权限，不向 `capabilities/main.json` 添加通用 opener 权限。
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run check` | 0 错误、0 警告 |
+| `npm test` | 64 文件、487 通过，0 失败、0 跳过 |
+| `node --test scripts/desktop.test.mjs` | 3 通过，0 失败、0 跳过 |
+| `node --test scripts/release-notes.test.mjs` | 3 通过，0 失败、0 跳过 |
+| `CI=1 npm run test:browser` | 145 通过，0 失败、0 跳过；单 worker |
+| `npm run build` | 通过 |
+| `npx prettier --check src tests '*.ts' '*.js' '*.json' 'src-tauri/*.json' 'src-tauri/capabilities/*.json'` | 通过 |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | 通过 |
+| `CARGO_INCREMENTAL=0 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` | 通过，无警告 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked` | 126 通过，0 失败、1 既有忽略 |
+| `git diff --check` | 通过 |
+
+Rust 既有忽略项仍为 `platform::tests::installed_pi_starts_with_gui_path`（需本机安装 Pi 并以最小 PATH 单独执行），未计为通过。新增 Rust 用例覆盖 `revealable` 允许项目内脚本、二进制与无后缀文件、拒绝项目外未授权路径、网络路径与非法 Windows 路径，并断言不影响 `openable` 白名单；组件用例覆盖按钮可见性、进行中禁用防重复、失败就地反馈与内容保留、目录预览不重复提供入口；浏览器用例覆盖 IPC 参数、项目外授权前后可见性、失败重试、焦点与草稿保持，并检查宽屏浅色与窄屏深色截图 `test-results/file-preview-reveal-wide-light.png`、`test-results/file-preview-reveal-narrow-dark.png`。
+
+首次浏览器全量运行有 2 项失败（143 通过、2 失败）：新增“项目外”预览断言后测试已关闭面板，紧随其后的循环仍先点击“关闭预览”导致等待超时。修正为循环首项不再重复关闭后，相关用例 2 项通过，最终代码全量 145 项通过。本轮仅验证 Windows 自动化与浏览器 IPC 模拟，原生 WebView 中的实际文件管理器打开与选中行为、macOS／Linux 及三平台原生打包仍待验证，不宣称三平台完成。
+
 ## 行内代码文件识别收紧
 
 行内代码改为“常见后缀＋明确路径”识别：裸名称仅匹配固定后缀集合或约定文件名（含 `.env`／`.env.*`、`Dockerfile`、`LICENSE` 等）；`FileTarget.line`、`user.name`、`process.env`、`foo.bar` 及其带行号形式保留普通代码样式。明确路径支持未知后缀与无扩展名文件，末段不能为空、`.` 或 `..`。自动识别不查询磁盘，显式 Markdown 链接、网站入口、文件预览 DTO 和宿主命令保持兼容。

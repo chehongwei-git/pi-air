@@ -83,3 +83,72 @@ it('切换文件后忽略迟到结果，读取失败保留路径并可重试', a
   await fireEvent.click(view.getByRole('button', { name: '重试读取' }));
   await view.findByText('新内容');
 });
+it('打开所在目录仅对文件显示，进行中禁用并防止重复触发，失败就地反馈', async () => {
+  let resolveReveal!: () => void;
+  invoke
+    .mockResolvedValueOnce({
+      path: '/project/run.sh',
+      kind: 'text',
+      text: 'echo hi',
+      size: 8,
+      canOpen: false,
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          resolveReveal = done;
+        }),
+    )
+    .mockRejectedValueOnce({ message: '无法打开所在目录：文件管理器不可用' });
+  const view = render(FilePanel, {
+    props: {
+      project: '/project',
+      target: { path: 'run.sh' },
+      onclose: vi.fn(),
+    },
+  });
+  // 脚本不受系统打开白名单限制，但可打开所在目录。
+  expect(
+    view.queryByRole('button', { name: '使用系统默认应用打开' }),
+  ).toBeNull();
+  const reveal = await view.findByRole('button', { name: '打开所在目录' });
+  await fireEvent.click(reveal);
+  const busy = view.getByRole('button', { name: '正在打开…' });
+  expect(busy).toBeDisabled();
+  await fireEvent.click(busy);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  resolveReveal();
+  await waitFor(() =>
+    expect(
+      view.getByRole('button', { name: '打开所在目录' }),
+    ).not.toBeDisabled(),
+  );
+  await fireEvent.click(view.getByRole('button', { name: '打开所在目录' }));
+  await view.findByRole('alert');
+  expect(view.getByRole('alert')).toHaveTextContent(
+    '无法打开所在目录：文件管理器不可用',
+  );
+  expect(view.getByText('echo hi')).toBeVisible();
+  expect(invoke).toHaveBeenLastCalledWith('reveal_message_file', {
+    project: '/project',
+    path: 'run.sh',
+    approved: false,
+  });
+});
+it('目录预览已有在文件管理器中打开，不重复提供打开所在目录', async () => {
+  invoke.mockResolvedValueOnce({
+    path: '/project/docs',
+    kind: 'directory',
+    size: 0,
+    canOpen: true,
+  });
+  const view = render(FilePanel, {
+    props: {
+      project: '/project',
+      target: { path: 'docs' },
+      onclose: vi.fn(),
+    },
+  });
+  await view.findByRole('button', { name: '在文件管理器中打开' });
+  expect(view.queryByRole('button', { name: '打开所在目录' })).toBeNull();
+});
