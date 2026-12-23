@@ -1542,13 +1542,6 @@
                       ? '重试连接'
                       : '连接 Pi'}</button
                   >
-                  <button
-                    class="text-button"
-                    onclick={() => {
-                      openSettings();
-                      settingsSection = 'connection';
-                    }}>Pi 连接设置</button
-                  >
                 </div>{/if}
             </div>
           {/if}

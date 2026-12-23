@@ -2279,7 +2279,7 @@ test('新建项目准备失败结算后保留原因与重试入口，重试成�
   ).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Pi 连接设置', exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '消息输入', exact: true });
   await input.fill('失败后保留的草稿');
   await page.getByRole('button', { name: '重试连接', exact: true }).click();
