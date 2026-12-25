@@ -519,6 +519,8 @@ pub async fn start_reserved(
         return Err(AppError::new("PROJECT", "项目目录不存在"));
     }
     let spec = platform::discover(settings)?;
+    let id = reserved_id
+        .unwrap_or_else(|| format!("runtime-{}", RUNTIME_ID.fetch_add(1, Ordering::Relaxed) + 1));
     let mut command = platform::command(&spec, settings)?;
     command
         .args(["--mode", "rpc"])
@@ -536,7 +538,9 @@ pub async fn start_reserved(
     let bridge_path = bridge_dir.path().join("desktop.mjs");
     std::fs::write(&bridge_path, include_str!("../bridge/desktop.mjs"))?;
     command.arg("--extension").arg(&bridge_path);
+    let spawn_started = std::time::Instant::now();
     let mut child = command.spawn()?;
+    tracing::info!(runtime_id=%id, stage = "process_spawn", elapsed_ms = spawn_started.elapsed().as_millis() as u64, "connection stage");
     let tree = match ProcessTree::attach(&child) {
         Ok(t) => t,
         Err(e) => {
@@ -579,9 +583,7 @@ pub async fn start_reserved(
             }
         }
     });
-    let id = reserved_id
-        .unwrap_or_else(|| format!("runtime-{}", RUNTIME_ID.fetch_add(1, Ordering::Relaxed) + 1));
-    tracing::info!(runtime_id=%id, "runtime started");
+
     let (lifecycle_tx, lifecycle) = watch::channel(Progress {
         state: Lifecycle::Idle,
         settled: 0,

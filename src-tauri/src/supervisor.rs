@@ -207,6 +207,7 @@ impl Supervisor {
         // 通道关闭代表本次获取结束；只让重访被借用租约的导航等待。
         let (_completion, completion) = tokio::sync::watch::channel(());
         let project_key = Self::project_key(project);
+        let acquisition_started = std::time::Instant::now();
         let aliases: Vec<_> = settings
             .projects
             .iter()
@@ -324,6 +325,7 @@ impl Supervisor {
             }
         };
         self.register(handle.clone());
+        let initialized = std::time::Instant::now();
         let init = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             let switched = if let Some(path) = path {
                 let original = crate::history::session_cwd(path).ok();
@@ -379,6 +381,8 @@ impl Supervisor {
         .unwrap_or_else(|_| Err(AppError::new("INIT_TIMEOUT", "Pi 初始化超时，输入已保留")));
         match init {
             Ok(snapshot) => {
+                tracing::info!(runtime_id = %target_id, stage = "rpc_initialized", elapsed_ms = initialized.elapsed().as_millis() as u64, "connection stage");
+                tracing::info!(runtime_id = %target_id, stage = "runtime_acquire_total", elapsed_ms = acquisition_started.elapsed().as_millis() as u64, reused, "connection stage");
                 if self.inner.lock().unwrap().closing {
                     let _ = handle.close(true).await;
                     self.remove(&target_id);
@@ -862,10 +866,15 @@ impl Supervisor {
         if self.inner.lock().unwrap().closing {
             return Err(AppError::new("CLOSING", "应用正在退出，任务未启动"));
         }
-        let version = crate::platform::version(&launch.settings).await?;
-        let cross_project = version["version"]
-            .as_str()
-            .is_some_and(|v| v.trim() == "1.5.0");
+        // 新草稿没有待恢复历史，版本只用于跨项目历史会话复用，不能挡住首次发送。
+        let cross_project = if launch.session_path.is_some() {
+            crate::platform::version(&launch.settings).await?["version"]
+                .as_str()
+                .is_some_and(|version| version.trim() == "1.5.0")
+        } else {
+            false
+        };
+        let acquired = std::time::Instant::now();
         let (handle, _, _) = self
             .acquire(
                 &launch.settings,
@@ -876,11 +885,13 @@ impl Supervisor {
                 cross_project,
             )
             .await?;
+        tracing::info!(runtime_id = %runtime, stage = "runtime_acquired", elapsed_ms = acquired.elapsed().as_millis() as u64, "connection stage");
         if self.inner.lock().unwrap().closing {
             let _ = handle.close(true).await;
             self.remove(runtime);
             return Err(AppError::new("CLOSING", "应用正在退出"));
         }
+        let initialized = std::time::Instant::now();
         let init = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             if let Some((provider, model)) = launch.model {
                 handle
@@ -902,6 +913,7 @@ impl Supervisor {
         .unwrap_or_else(|_| Err(AppError::new("INIT_TIMEOUT", "Pi 初始化超时，任务未发送")));
         match init {
             Ok(snapshot) => {
+                tracing::info!(runtime_id = %runtime, stage = "runtime_initialized", elapsed_ms = initialized.elapsed().as_millis() as u64, "connection stage");
                 if self.stopping(runtime) {
                     let _ = handle.close(true).await;
                     self.remove(runtime);
