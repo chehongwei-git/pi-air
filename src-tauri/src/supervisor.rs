@@ -326,6 +326,7 @@ impl Supervisor {
         };
         self.register(handle.clone());
         let initialized = std::time::Instant::now();
+        let mut stage = "session_switch";
         let init = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             let switched = if let Some(path) = path {
                 let original = crate::history::session_cwd(path).ok();
@@ -350,7 +351,13 @@ impl Supervisor {
             if switched["cancelled"] == true {
                 return Err(AppError::new("CANCELLED", "扩展取消了会话切换"));
             }
-            let snapshot = handle.action(Action::State).await?;
+            // 新项目的首条 get_state 覆盖冷启动；历史切换和复用进程保持原查询时限。
+            stage = "get_state";
+            let snapshot = if !reused && path.is_none() {
+                handle.startup_state().await?
+            } else {
+                handle.action(Action::State).await?
+            };
             if let Some(cwd) = snapshot["cwd"].as_str() {
                 if Self::project_key(cwd) != project_key {
                     return Err(AppError::new("PROJECT_MISMATCH", "Pi 返回的项目目录不匹配"));
@@ -363,6 +370,7 @@ impl Supervisor {
                     return Err(AppError::new("SESSION_MISMATCH", "Pi 返回的会话不匹配"));
                 }
             }
+            stage = "get_commands";
             let commands = handle.action(Action::Commands).await?;
             if !commands["commands"].as_array().is_some_and(|commands| {
                 commands.iter().any(|command| {
@@ -374,6 +382,7 @@ impl Supervisor {
                     "Pi 桌面桥接未加载，输入已保留",
                 ));
             }
+            stage = "get_entries";
             handle.action(Action::History { before: None }).await?;
             Ok(snapshot)
         })
@@ -400,6 +409,11 @@ impl Supervisor {
                 Ok((handle, snapshot, reused))
             }
             Err(error) => {
+                if matches!(error.code.as_str(), "TIMEOUT" | "INIT_TIMEOUT") {
+                    tracing::warn!(runtime_id=%target_id, stage, reused,
+                        elapsed_ms=initialized.elapsed().as_millis() as u64,
+                        diagnostic_id=%error.diagnostic_id, "Pi connection timed out");
+                }
                 if error.code == "CANCELLED" {
                     if let Some((old, entry)) = previous {
                         if let Ok(restored) =
@@ -1100,6 +1114,31 @@ mod tests {
     }
     fn channel() -> tauri::ipc::Channel<Value> {
         tauri::ipc::Channel::new(|_| Ok(()))
+    }
+
+    #[tokio::test]
+    async fn cold_project_accepts_a_first_state_response_after_the_normal_query_deadline() {
+        let root = tempfile::tempdir().unwrap();
+        // 首次状态响应超过普通 10 秒上限，但应在原有初始化总预算内完成。
+        std::fs::write(root.path().join(".mock-slow-initial-state"), "").unwrap();
+        let owner = Arc::new(Supervisor::default());
+        let (handle, snapshot, reused) = owner
+            .acquire(
+                &pool_settings(),
+                root.path().to_str().unwrap(),
+                None,
+                channel(),
+                None,
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(!reused);
+        assert_eq!(snapshot["stateCount"], 1);
+        assert_eq!(snapshot["newCount"], 0);
+        assert_eq!(snapshot["switchCount"], 0);
+        assert_eq!(handle.action(Action::State).await.unwrap()["stateCount"], 2);
+        owner.close_all(true).await.unwrap();
     }
 
     #[tokio::test]

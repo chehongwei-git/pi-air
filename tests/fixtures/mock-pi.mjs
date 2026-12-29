@@ -1,6 +1,6 @@
 /** 可重复的 RPC 子进程夹具：不加载真实配置、不创建真实会话、不访问模型网络。 */
 import readline from 'node:readline';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 if (process.argv.includes('--version')) {
   console.log('1.4.0');
   process.exit(0);
@@ -10,6 +10,7 @@ let sessionFile = 'mock.jsonl';
 let cwd = process.cwd();
 let newCount = 0;
 let switchCount = 0;
+let stateCount = 0;
 let streaming = false;
 let pendingAbort;
 let thinkingLevel = 'off';
@@ -52,7 +53,11 @@ for await (const line of readline.createInterface({
   const request = JSON.parse(line);
   switch (request.type) {
     case 'get_state':
+      // 只延迟指定临时项目的首个探针，越过旧版普通查询的 10 秒上限。
+      if (++stateCount === 1 && existsSync('.mock-slow-initial-state'))
+        await new Promise((resolve) => setTimeout(resolve, 11_000));
       reply(request, {
+        stateCount,
         sessionFile,
         cwd,
         newCount,

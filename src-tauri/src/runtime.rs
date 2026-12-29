@@ -85,6 +85,7 @@ enum Request {
 #[derive(Clone, Copy)]
 enum Kind {
     Query,
+    StartupQuery,
     Mutate,
     Restore,
     Reset,
@@ -94,10 +95,25 @@ enum Kind {
     Bridge,
     BridgeRefresh,
 }
+impl Kind {
+    fn response_timeout(self) -> Duration {
+        Duration::from_secs(match self {
+            // 冷进程的首个只读探针还要等 Pi 加载项目配置与扩展；不放宽普通查询。
+            Self::StartupQuery => 20,
+            Self::Bridge | Self::BridgeRefresh => 120,
+            Self::LongRefresh => 600,
+            Self::Reset | Self::Restore | Self::Refresh => 30,
+            Self::Mutate => 15,
+            Self::Query | Self::Extension => 10,
+        })
+    }
+}
+
 struct Pending {
     reply: oneshot::Sender<Result<Value>>,
     deadline: Instant,
     kind: Kind,
+    command_type: String,
     bridge_command: Option<String>,
     bridge_error: Option<String>,
     clears_text_queue: bool,
@@ -188,6 +204,12 @@ impl Handle {
         rx.await
             .map_err(|_| AppError::new("DISCONNECTED", "Pi 已退出"))?
     }
+    /// 仅用于已预留、尚未处理会话动作的新进程；不重发探针。
+    pub(crate) async fn startup_state(&self) -> Result<Value> {
+        self.rpc(json!({"type":"get_state"}), Kind::StartupQuery)
+            .await
+    }
+
     /// 内部命令必须先确认注册，避免缺失时被当作提示词发给模型。
     /// 目录迁移通过 Pi 的 cwdOverride 恢复原文件，禁止桌面改写 JSONL。
     pub async fn open_relocated(&self, path: &str, project: &str) -> Result<Value> {
@@ -684,7 +706,7 @@ async fn actor(
                 Some(Request::Lease { .. }) => unreachable!(),
                 Some(Request::Rpc { mut command, kind, reply }) => {
                     // 桥接期间只接受查询与扩展交互响应，禁止命令错误关联和会话并发修改。
-                    if !matches!(kind, Kind::Query | Kind::Restore | Kind::Extension) && pending.values().any(|p| p.bridge_command.is_some()) {
+                    if !matches!(kind, Kind::Query | Kind::StartupQuery | Kind::Restore | Kind::Extension) && pending.values().any(|p| p.bridge_command.is_some()) {
                         let _ = reply.send(Err(AppError::new("BUSY", "Pi 桥接操作仍在执行，请稍后再试"))); continue;
                     }
                     if matches!(kind, Kind::Restore) && restored {
@@ -756,13 +778,14 @@ async fn actor(
                         let _ = reply.send(result.map(|()| Value::Null));
                     }
                     else {
-                        let seconds = if matches!(kind, Kind::Bridge | Kind::BridgeRefresh) { 120 } else if matches!(kind, Kind::LongRefresh) { 600 } else if matches!(kind, Kind::Reset | Kind::Restore | Kind::Refresh) { 30 } else if matches!(kind, Kind::Mutate) { 15 } else { 10 };
                         let bridge_command = if matches!(kind, Kind::Bridge | Kind::BridgeRefresh) { command["message"].as_str().and_then(|message| message.split_whitespace().next()).map(|message| format!("command:{}", message.trim_start_matches('/'))) } else { None };
                         // RPC 对话没有父请求 ID。仅暂停可能触发对话的在途操作，查询仍须按时失败。
                         let may_wait_for_dialog = matches!(kind, Kind::Bridge | Kind::BridgeRefresh | Kind::Reset | Kind::Refresh | Kind::LongRefresh)
                             || command["type"] == "abort"
                             || (command["type"] == "prompt" && command["message"].as_str().is_some_and(|s| s.starts_with('/')));
-                        pending.insert(request_id, Pending { reply, kind, bridge_command, bridge_error: None, clears_text_queue: command["type"] == "clear_queue", deadline: Instant::now()+Duration::from_secs(seconds), may_wait_for_dialog, paused_at: None });
+                        // 只保留桌面发出的协议类型；不从 Pi 响应或命令参数取诊断字段。
+                        let command_type = command["type"].as_str().unwrap_or("unknown").to_owned();
+                        pending.insert(request_id, Pending { reply, kind, command_type, bridge_command, bridge_error: None, clears_text_queue: command["type"] == "clear_queue", deadline: Instant::now()+kind.response_timeout(), may_wait_for_dialog, paused_at: None });
                     }
                 }
                 Some(Request::Events { ack, reply }) => { let result = store.batch(&id, ack).and_then(|batch| serde_json::to_value(batch).map_err(|_| AppError::new("SERIALIZE", "批次编码失败"))); let _ = reply.send(result); }
@@ -854,7 +877,21 @@ async fn actor(
             _ = tick.tick() => {
                 let now = Instant::now();
                 let expired: Vec<_> = pending.iter().filter(|(_, p)| p.expired(now)).map(|(id, _)| id.clone()).collect();
-                for request_id in expired { projection.text_presentations.reject(&request_id); uncertain = true; if let Some(p) = pending.remove(&request_id) { let _ = p.reply.send(Err(AppError::new("TIMEOUT", "请求超时，可能已执行；请检查状态，不要自动重发"))); } }
+                for request_id in expired {
+                    projection.text_presentations.reject(&request_id);
+                    uncertain = true;
+                    if let Some(p) = pending.remove(&request_id) {
+                        let error = if matches!(p.kind, Kind::StartupQuery) {
+                            AppError::new("INIT_TIMEOUT", "Pi 启动后未及时响应，请重试连接；输入已保留")
+                        } else {
+                            AppError::new("TIMEOUT", "请求超时，可能已执行；请检查状态，不要自动重发")
+                        };
+                        tracing::warn!(runtime_id=%id, command_type=%p.command_type,
+                            timeout_ms=p.kind.response_timeout().as_millis() as u64,
+                            diagnostic_id=%error.diagnostic_id, "Pi RPC response timeout");
+                        let _ = p.reply.send(Err(error));
+                    }
+                }
                 if store.has_pending() { let _ = channel.send(json!({"type":"available","runtimeId":id})); }
             }
         }
@@ -890,6 +927,7 @@ mod tests {
             reply,
             deadline: start + Duration::from_secs(15),
             kind: Kind::Mutate,
+            command_type: "prompt".into(),
             bridge_command: None,
             bridge_error: None,
             clears_text_queue: false,
