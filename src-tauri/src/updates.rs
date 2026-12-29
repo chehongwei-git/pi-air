@@ -1,6 +1,6 @@
-//! Pi 本体只读检查；仅插件可通过桌面提交更新。
+//! 版本发现不写入；官方受管 Pi 和插件分别走独立更新端口。
 use crate::{
-    model_config, npm_registry, pi_environment, plugin_commands, plugins,
+    managed_pi, model_config, npm_registry, pi_environment, plugin_commands, plugins,
     types::{AppError, Result, Settings},
 };
 use semver::Version;
@@ -14,6 +14,7 @@ pub struct Update {
     name: String,
     installed: String,
     latest: String,
+    managed: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -65,6 +66,7 @@ fn update(
         name,
         installed: installed.to_string(),
         latest: latest.to_string(),
+        managed: false,
     }))
 }
 
@@ -81,13 +83,21 @@ async fn check_pi(settings: &Settings, client: &reqwest::Client) -> Result<Optio
         .and_then(|value| value["version"].as_str())
         .ok_or_else(|| fail("Pi 更新服务未返回版本"))?;
     let settings = settings.clone();
+    let (installed, managed) = tokio::task::spawn_blocking(move || {
+        (
+            pi_environment::declared_version(&settings),
+            managed_pi::eligible(&settings),
+        )
+    })
+    .await
+    .map_err(|_| fail("Pi 环境检测未完成"))?;
     let installed =
-        tokio::task::spawn_blocking(move || pi_environment::declared_version(&settings))
-            .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| fail("未能从选中的 Pi 入口核对声明版本。请查看 Pi 环境诊断。"))?;
-    update(None, "Pi".into(), installed, latest.trim())
+        installed.ok_or_else(|| fail("未能从选中的 Pi 入口核对声明版本。请查看 Pi 环境诊断。"))?;
+    let mut item = update(None, "Pi".into(), installed, latest.trim())?;
+    if let Some(row) = item.as_mut() {
+        row.managed = managed && managed_pi::supported_version(&row.latest);
+    }
+    Ok(item)
 }
 
 /// 国内源能满足最低版本时不访问官方源；只在只读阶段回退，避免重复执行安装脚本。

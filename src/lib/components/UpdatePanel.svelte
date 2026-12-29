@@ -49,15 +49,16 @@
     else checkButton?.focus();
   }
   async function apply(item: AvailableUpdate) {
-    if (!item.source || disabled || blocked) return;
+    if ((!item.source && !item.managed) || disabled || blocked) return;
     onapply();
-    status = '正在更新…';
+    status = item.managed ? '' : '正在更新…';
     failure = '';
     try {
-      status = (await updates.apply(project || null, item)) ?? '';
+      const message = await updates.apply(project || null, item);
+      if (!item.managed) status = message ?? '';
     } catch (error) {
       status = '';
-      failure = errorMessage(error);
+      if (!item.managed) failure = errorMessage(error);
     } finally {
       selected = undefined;
       await tick();
@@ -75,6 +76,10 @@
       onclick={() => {
         status = '';
         failure = '';
+        if (!project) {
+          updates.managedMessage = '';
+          updates.managedError = '';
+        }
         void updates.check(project || null);
       }}>检查更新</button
     >
@@ -93,7 +98,7 @@
               <strong>{item.name}</strong>
               <p>{item.installed} → {item.latest}</p>
             </div>
-            {#if item.source}
+            {#if item.source || item.managed}
               <button
                 disabled={disabled || blocked || !!selected}
                 aria-label={'更新 ' + item.name}
@@ -107,8 +112,14 @@
           {#if selected?.source === item.source && selected}
             <div class="confirmation">
               <p>
-                {item.name} 将从 {item.installed} 更新到 {item.latest} 或更新版本。插件将在重新连接
-                Pi 后生效。
+                {#if item.managed}
+                  将验证 Pi {item.latest} 后切换共用入口，并保留 Pi {item.installed}。请确认
+                  PowerShell 的 Get-Command pi
+                  指向同一官方安装。提交后不可在此中途取消。
+                {:else}
+                  {item.name} 将从 {item.installed} 更新到 {item.latest} 或更新版本。插件将在重新连接
+                  Pi 后生效。
+                {/if}
               </p>
               <div class="actions">
                 <button
@@ -127,16 +138,36 @@
         </li>
       {/each}
     </ul>
-    {#if blocked && check.report.items.some((item) => item.source)}<p>
-        请在会话空闲时更新插件。
+    {#if blocked && check.report.items.some((item) => item.source || item.managed)}<p
+      >
+        请在会话空闲时提交更新。
       </p>{/if}
   {:else if check?.report && !check.report.warnings.length && !check.error && !check.checking && !status}
     <p role="status">未发现可检测的更新。</p>
   {/if}
+  {#if !project}
+    {#if updates.managedApplying}
+      <p role="status">
+        {updates.managedSlow
+          ? '准备时间比预期长，仍在等待验证结果。'
+          : '正在准备并验证新版本。验证通过后才会切换。'}你可以返回对话。
+      </p>
+    {:else if updates.managedMessage}<p role="status">
+        {updates.managedMessage}
+      </p>{/if}
+    {#if updates.managedError}<p class="error" role="alert">
+        {updates.managedError}
+      </p>{/if}
+  {/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <p>可在此更新使用 npm 标签的插件。Git 插件可在扩展列表中手动更新。</p>
-  {#if !project}<PiEnvironment {onsettings} />{/if}
+  {#if !project}<PiEnvironment
+      {onsettings}
+      busy={disabled}
+      {blocked}
+      onrollback={() => void updates.check()}
+    />{/if}
 </section>
 
 <style>

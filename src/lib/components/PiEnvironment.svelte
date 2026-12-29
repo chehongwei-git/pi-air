@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { errorMessage } from '../client';
 
@@ -16,15 +17,33 @@
     incompletePackages: string[];
     denied: boolean;
     partialScan: boolean;
+    rollbackVersion?: string | null;
   }
-  let { onsettings }: { onsettings: () => void } = $props();
+  let {
+    onsettings,
+    busy,
+    blocked,
+    onrollback,
+  }: {
+    onsettings: () => void;
+    busy: boolean;
+    blocked: boolean;
+    onrollback: () => void;
+  } = $props();
+  let rollback = $state<string>();
+  let reverting = $state(false);
+  let result = $state('');
+  let detectButton: HTMLButtonElement;
+  let rollbackButton = $state<HTMLButtonElement>();
+  let cancelRollback = $state<HTMLButtonElement>();
   let report = $state<Report>();
   let checking = $state(false);
   let error = $state('');
   let copyFeedback = $state('');
 
   async function detect() {
-    if (checking) return;
+    if (checking || reverting) return;
+    rollback = undefined;
     checking = true;
     error = '';
     copyFeedback = '';
@@ -35,6 +54,40 @@
       error = errorMessage(cause);
     } finally {
       checking = false;
+    }
+  }
+
+  async function selectRollback(target: string) {
+    rollback = target;
+    await tick();
+    cancelRollback?.focus();
+  }
+
+  async function cancel() {
+    rollback = undefined;
+    await tick();
+    rollbackButton?.focus();
+  }
+
+  async function restore() {
+    if (!rollback || reverting || busy || blocked) return;
+    reverting = true;
+    result = '正在验证保留的版本…';
+    error = '';
+    try {
+      result = await invoke<string>('rollback_managed_pi', {
+        expected: rollback,
+      });
+      onrollback();
+    } catch (cause) {
+      result = '';
+      error = errorMessage(cause);
+    } finally {
+      reverting = false;
+      rollback = undefined;
+      // 清理焦点后复核本地状态；失败文案保留，直到用户重新检测。
+      if (result) await detect();
+      detectButton?.focus();
     }
   }
 
@@ -71,13 +124,17 @@
 <div class="pi-environment">
   <div class="heading">
     <h3>Pi 环境诊断</h3>
-    <button aria-disabled={checking} onclick={detect}>
+    <button
+      bind:this={detectButton}
+      aria-disabled={checking || reverting}
+      onclick={detect}
+    >
       {checking ? '正在检测…' : report || error ? '重新检测' : '检测 Pi 环境'}
     </button>
   </div>
   <p>
-    Pi Air 只检查 Pi 本体版本，不会替换现有安装。即使终端找不到
-    Pi，也可以检查本机安装线索。
+    即使终端找不到 Pi，也可以检查本机安装线索。Windows
+    官方受管安装可在本页更新；其他安装不会被 Pi Air 覆盖。
   </p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div role="status">
@@ -114,6 +171,33 @@
       {#if report.denied}<p>部分路径无法读取：系统拒绝访问。</p>{/if}
     {/if}
   </div>
+  {#if result}<p role="status">{result}</p>{/if}
+  {#if report?.rollbackVersion && !checking}
+    {#if rollback}
+      <p>
+        验证后将让 Pi Air 和 PowerShell 的共用入口切换回 Pi {rollback}。无需联网，现有会话不重启。
+      </p>
+      <div class="rollback-actions">
+        <button bind:this={cancelRollback} disabled={reverting} onclick={cancel}
+          >取消回退</button
+        >
+        <button
+          class="primary"
+          disabled={busy || blocked || reverting}
+          onclick={restore}>确认回退</button
+        >
+      </div>
+    {:else}
+      <button
+        bind:this={rollbackButton}
+        disabled={busy || blocked}
+        onclick={() =>
+          report?.rollbackVersion &&
+          void selectRollback(report.rollbackVersion)}
+        >回退到 Pi {report.rollbackVersion}</button
+      >
+    {/if}
+  {/if}
   {#if report && !checking}
     <details>
       <summary>查看诊断详情</summary>
@@ -146,6 +230,11 @@
   {/if}
   <details>
     <summary>手动修复指引</summary>
+    <p>
+      若希望在本页更新、并让 PowerShell 使用同一新版，请先通过 pi.dev 的官方
+      Windows 安装器迁移到受管安装。Pi Air 不会自动迁移或修改
+      PATH。迁移后重新打开终端与 Pi Air，用 <code>Get-Command pi -All</code> 核对实际入口。
+    </p>
     <ul>
       <li>
         若刚发生升级中断，先确认原包管理器已退出；不要并行安装或删除目录。
@@ -164,7 +253,7 @@
         官方安装器、其他包管理器或自定义工具管理，请使用原工具的修复流程。来源不明时不要改动全局目录。
       </li>
     </ul>
-    <p>本页无法确认历史安装任务是否仍在运行，也没有旧版备份可自动恢复。</p>
+    <p>本页不接管外部安装任务，也不会为早期全局安装补建备份。</p>
     <button onclick={onsettings}>打开 Pi 连接设置</button>
   </details>
 </div>
@@ -183,6 +272,12 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .rollback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 8px;
   }
   h3 {
     margin: 0;

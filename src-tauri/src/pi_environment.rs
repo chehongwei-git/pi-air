@@ -26,6 +26,7 @@ pub struct Report {
     incomplete_packages: Vec<PathBuf>,
     denied: bool,
     partial_scan: bool,
+    rollback_version: Option<String>,
 }
 
 /// 只报告与实际启动目标对应的 manifest，不将同目录中另一个包当作运行版本。
@@ -113,6 +114,7 @@ pub(crate) fn inspect(settings: &Settings) -> Report {
         incomplete_packages: vec![],
         denied: false,
         partial_scan: dirs.len() > 128,
+        rollback_version: crate::managed_pi::rollback_target(settings),
     };
     let mut locations = BTreeSet::new();
     let mut seen = BTreeSet::new();

@@ -49,7 +49,14 @@
   const busy = $derived(catalogBusy || !!updates?.applying);
   let updatesExpanded = $state<boolean | null>(null);
   const showUpdates = $derived(
-    updatesExpanded ?? !!updates?.scopes[project]?.report?.items.length,
+    updatesExpanded ??
+      (!!updates?.scopes[project]?.report?.items.length ||
+        (!project &&
+          !!(
+            updates?.managedApplying ||
+            updates?.managedMessage ||
+            updates?.managedError
+          ))),
   );
   let error = $state('');
   let status = $state('');
@@ -179,10 +186,10 @@
     heading?.focus({ preventScroll: true });
     void load();
   });
-  /** 所有导航共用就地保护；操作执行中不卸载页面，避免丢失结果。 */
+  /** 插件本地草稿仍受保护；受管本体更新的反馈不绑定页面，可返回对话。 */
   export function requestLeave(action: () => void = onclose): void {
-    if (updates?.applying) return;
-    if (busy || dirty) {
+    if (updates?.applying && !updates.managedApplying) return;
+    if (catalogBusy || dirty) {
       pendingLeave = action;
       return;
     }

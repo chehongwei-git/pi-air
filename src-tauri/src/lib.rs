@@ -5,6 +5,7 @@ mod file_import;
 mod file_preview;
 mod history;
 mod images;
+mod managed_pi;
 mod model_config;
 mod model_discovery;
 mod new_session;
@@ -711,6 +712,30 @@ async fn diagnose_pi_environment(state: State<'_, AppState>) -> Result<pi_enviro
         .map_err(|_| AppError::new("PI_DIAGNOSTIC", "Pi 环境诊断未完成"))
 }
 
+/// 独立 IPC 要求明确提交升级前/目标版本，旧版插件端口仍不能升级本体。
+#[tauri::command]
+async fn apply_managed_pi_update(
+    state: State<'_, AppState>,
+    installed: String,
+    latest: String,
+) -> Result<String> {
+    let _gate = state
+        .plugin_operations
+        .try_lock()
+        .map_err(|_| AppError::new("UPDATE_BUSY", "另一个插件或 Pi 更新操作正在执行"))?;
+    managed_pi::apply(&state.config()?, installed, latest).await
+}
+
+/// 回退只读取本地记录和版本目录，与更新共用宿主锁和文件锁。
+#[tauri::command]
+async fn rollback_managed_pi(state: State<'_, AppState>, expected: String) -> Result<String> {
+    let _gate = state
+        .plugin_operations
+        .try_lock()
+        .map_err(|_| AppError::new("UPDATE_BUSY", "另一个插件或 Pi 更新操作正在执行"))?;
+    managed_pi::rollback(&state.config()?, expected).await
+}
+
 /// 与现有安装命令共用锁，避免同时修改包目录。
 #[tauri::command]
 async fn apply_update(
@@ -855,6 +880,8 @@ pub fn run() {
             plugin_command,
             check_updates,
             diagnose_pi_environment,
+            apply_managed_pi_update,
+            rollback_managed_pi,
             apply_update,
             pick_files,
             paste_files,

@@ -140,6 +140,10 @@ fn resolve(path: &Path, settings: &Settings) -> Result<LaunchSpec> {
     if !path.is_file() {
         return Err(AppError::new("PI_PATH", "Pi 入口文件不存在"));
     }
+    // 官方受管入口在每次新启动时读取版本指针，不永久绑定到某个 release。
+    if let Some(spec) = crate::managed_pi::launch(path, settings) {
+        return Ok(spec);
+    }
     let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("");
     let parent = path.parent().unwrap_or(Path::new("."));
     let package = parent.join("node_modules/@earendil-works/pi-coding-agent/package.json");

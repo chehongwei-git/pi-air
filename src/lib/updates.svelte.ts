@@ -6,6 +6,7 @@ export interface AvailableUpdate {
   name: string;
   installed: string;
   latest: string;
+  managed?: boolean;
 }
 interface UpdateReport {
   items: AvailableUpdate[];
@@ -20,6 +21,11 @@ interface UpdateCheck {
 export class Updates {
   readonly scopes = $state<Record<string, UpdateCheck>>({});
   applying = $state(false);
+  // 页面可离开；受管任务只锁安装操作，反馈随应用状态保留。
+  managedApplying = $state(false);
+  managedSlow = $state(false);
+  managedMessage = $state('');
+  managedError = $state('');
 
   // 保留上次发现的更新，临时断网时不把提示误清为「已是最新」。
   async check(project: string | null = null) {
@@ -41,20 +47,47 @@ export class Updates {
 
   async apply(project: string | null, item: AvailableUpdate) {
     const key = project ?? '';
-    // Pi 本体没有安全的自动写入路径，即使收到旧式更新条目也不发安装请求。
-    if (!item.source || this.applying || this.scopes[key]?.checking) return;
+    // 受管本体走独立契约；不允许插件 IPC 回落到旧自升级路径。
+    if (
+      (!item.source && (project || !item.managed)) ||
+      this.applying ||
+      this.scopes[key]?.checking
+    )
+      return;
     this.applying = true;
+    this.managedApplying = !item.source;
+    if (this.managedApplying) {
+      this.managedMessage = '';
+      this.managedError = '';
+    }
+    const timer = this.managedApplying
+      ? setTimeout(() => {
+          this.managedSlow = true;
+        }, 30_000)
+      : undefined;
     try {
-      const message = await invoke<string>('apply_update', {
-        project,
-        source: item.source,
-        latest: item.latest,
-      });
+      const message = item.source
+        ? await invoke<string>('apply_update', {
+            project,
+            source: item.source,
+            latest: item.latest,
+          })
+        : await invoke<string>('apply_managed_pi_update', {
+            installed: item.installed,
+            latest: item.latest,
+          });
       const report = this.scopes[key]?.report;
       if (report)
         report.items = report.items.filter((row) => row.source !== item.source);
+      if (this.managedApplying) this.managedMessage = message;
       return message;
+    } catch (cause) {
+      if (this.managedApplying) this.managedError = errorMessage(cause);
+      throw cause;
     } finally {
+      clearTimeout(timer);
+      this.managedSlow = false;
+      this.managedApplying = false;
       this.applying = false;
     }
   }

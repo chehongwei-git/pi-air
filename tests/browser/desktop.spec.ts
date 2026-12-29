@@ -79,6 +79,7 @@ async function mock(
                         name: 'Pi',
                         installed: '1.5.0',
                         latest: '1.6.0',
+                        managed: !!host.managedPi,
                       },
                       ...(!pluginUpdated
                         ? [
@@ -111,6 +112,25 @@ async function mock(
             pluginUpdated = true;
             return '插件已更新至 2.1.0。重新连接 Pi 后生效。';
           }
+          if (
+            command === 'apply_managed_pi_update' &&
+            updates &&
+            host.managedPi
+          ) {
+            if (args.installed !== '1.5.0' || args.latest !== '1.6.0')
+              throw new Error('受管版本确认错误');
+            if (host.deferManaged)
+              await new Promise<void>((resolve) => {
+                host.finishManaged = resolve;
+              });
+            host.managedUpdated = true;
+            return '已切换到 Pi 1.6.0，保留了 Pi 1.5.0。';
+          }
+          if (command === 'rollback_managed_pi' && updates && host.managedPi) {
+            if (args.expected !== '1.5.0') throw new Error('受管回退版本错误');
+            host.managedUpdated = false;
+            return '已切换回 Pi 1.5.0。';
+          }
           if (command === 'diagnose_pi_environment' && updates) {
             return {
               configured: false,
@@ -128,6 +148,7 @@ async function mock(
               incompletePackages: [],
               denied: false,
               partialScan: false,
+              rollbackVersion: host.managedUpdated ? '1.5.0' : null,
             };
           }
           if (command === 'get_settings')
@@ -1527,6 +1548,44 @@ for (const [theme, width] of [
     ).toHaveLength(0);
   });
 }
+
+test('managed Pi updates through its own IPC and offers verified local rollback', async ({
+  page,
+}, testInfo) => {
+  await mock(page, 2, false, 2, true);
+  await page.addInitScript(() => {
+    (window as any).managedPi = true;
+    (window as any).deferManaged = true;
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '插件 2 项更新' }).click();
+  const panel = page.getByRole('region', { name: '更新检查' });
+  await panel.getByRole('button', { name: '更新 Pi', exact: true }).click();
+  await expect(panel).toContainText('PowerShell');
+  await page.screenshot({
+    path: testInfo.outputPath('managed-pi-confirm.png'),
+  });
+  await panel.getByRole('button', { name: '确认更新' }).click();
+  await expect(panel).toContainText('你可以返回对话');
+  await page.getByRole('button', { name: '返回对话' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => (window as any).finishManaged());
+  await page.getByRole('button', { name: '插件 1 项更新' }).click();
+  await expect(panel).toContainText('已切换到 Pi 1.6.0');
+  await panel.getByRole('button', { name: '检测 Pi 环境' }).click();
+  await panel.getByRole('button', { name: '回退到 Pi 1.5.0' }).click();
+  await expect(panel.getByRole('button', { name: '取消回退' })).toBeFocused();
+  await panel.getByRole('button', { name: '确认回退' }).click();
+  await expect(panel).toContainText('已切换回 Pi 1.5.0');
+  await expect(
+    panel.getByRole('button', { name: '回退到 Pi 1.5.0' }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      (window as any).ipcCalls.filter((c: any) => c.command === 'apply_update'),
+    ),
+  ).toHaveLength(0);
+});
 
 test('settings use native nested menus and remain inside the viewport', async ({
   page,

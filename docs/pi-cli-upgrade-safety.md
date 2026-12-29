@@ -1,5 +1,7 @@
 # Pi CLI 更新可靠性：事故分析与隔离策略
 
+本文记录上一版紧急隔离的事故证据与验收。后续新增的 Windows 官方受管升级能力及限制见 [共用入口更新](pi-cli-managed-windows.md)。
+
 ## 证据与旧调用链
 
 行号以下以改动前 `852865e` 为基线。Windows 机器只读审查本地发布包 `@earendil-works/pi-coding-agent@1.12.0` 的 README 和发行源码；不把这个版本反推为事故当时的版本。
