@@ -1,6 +1,6 @@
-//! 检测只读取版本和公开元数据，安装交由用户明确触发的 Pi CLI 操作。
+//! Pi 本体只读检查；仅插件可通过桌面提交更新。
 use crate::{
-    model_config, npm_registry, platform, plugin_commands, plugins,
+    model_config, npm_registry, pi_environment, plugin_commands, plugins,
     types::{AppError, Result, Settings},
 };
 use semver::Version;
@@ -53,13 +53,6 @@ fn installed_npm(dir: &Path, name: &str) -> Result<Option<Version>> {
         .flatten())
 }
 
-async fn installed_pi(settings: &Settings) -> Result<Version> {
-    platform::version(settings).await?["version"]
-        .as_str()
-        .and_then(|value| value.trim().trim_start_matches('v').parse().ok())
-        .ok_or_else(|| fail("无法识别当前 Pi 版本"))
-}
-
 fn update(
     source: Option<String>,
     name: String,
@@ -76,7 +69,6 @@ fn update(
 }
 
 async fn check_pi(settings: &Settings, client: &reqwest::Client) -> Result<Option<Update>> {
-    let installed = installed_pi(settings).await?;
     let value = npm_registry::fetch(
         client,
         reqwest::Url::parse("https://pi.dev/api/latest-version").expect("fixed Pi release URL"),
@@ -88,6 +80,13 @@ async fn check_pi(settings: &Settings, client: &reqwest::Client) -> Result<Optio
         .as_ref()
         .and_then(|value| value["version"].as_str())
         .ok_or_else(|| fail("Pi 更新服务未返回版本"))?;
+    let settings = settings.clone();
+    let installed =
+        tokio::task::spawn_blocking(move || pi_environment::declared_version(&settings))
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| fail("未能从选中的 Pi 入口核对声明版本。请查看 Pi 环境诊断。"))?;
     update(None, "Pi".into(), installed, latest.trim())
 }
 
@@ -205,11 +204,21 @@ pub async fn check(settings: &Settings, home: &Path, project: Option<&Path>) -> 
     Ok(report)
 }
 
+/// 旧客户端仍可能提交 source=null。必须在获取锁、读取配置或起进程之前拒绝。
+pub(crate) fn require_plugin_source(source: Option<String>) -> Result<String> {
+    source.ok_or_else(|| {
+        AppError::new(
+            "PI_UPDATE_EXTERNAL",
+            "Pi Air 未修改 Pi 安装。当前不支持安全的自动更新，请打开 Pi 环境诊断。",
+        )
+    })
+}
+
 pub async fn apply(
     settings: &Settings,
     home: &Path,
     project: Option<&Path>,
-    source: Option<String>,
+    source: String,
     latest: String,
 ) -> Result<String> {
     if offline() {
@@ -219,67 +228,102 @@ pub async fn apply(
         .parse()
         .map_err(|_| fail("更新版本无效，请重新检测"))?;
     let dir = directory(home, project)?;
-    let probe = || async {
-        if let Some(source) = source.as_ref() {
-            let (name, _) = npm_target(source).ok_or_else(|| fail("此插件来源不支持版本更新"))?;
-            installed_npm(&dir, name)?.ok_or_else(|| fail("未找到插件的已安装版本"))
-        } else if project.is_some() {
-            Err(fail("Pi 本体只能从全局范围更新"))
-        } else {
-            installed_pi(settings).await
-        }
-    };
-    if let Some(source) = source.as_ref() {
-        if !plugins::package_sources(&dir)?.contains(source) {
-            return Err(fail("插件配置已变化，请重新检测"));
-        }
+    let (name, tag) = npm_target(&source).ok_or_else(|| fail("此插件来源不支持版本更新"))?;
+    let probe = || installed_npm(&dir, name)?.ok_or_else(|| fail("未找到插件的已安装版本"));
+    if !plugins::package_sources(&dir)?.contains(&source) {
+        return Err(fail("插件配置已变化，请重新检测"));
     }
-    if probe().await?.cmp_precedence(&expected).is_lt() {
+    if probe()?.cmp_precedence(&expected).is_lt() {
         // 检查后镜像可能尚未同步或已不可用，执行前按用户确认的版本重新选源。
-        let registry = if let Some((name, tag)) = source.as_deref().and_then(npm_target) {
-            Some(
-                resolve_package(&npm_registry::client()?, name, tag, &expected)
-                    .await?
-                    .0,
-            )
-        } else {
-            None
-        };
+        let (registry, _) = resolve_package(&npm_registry::client()?, name, tag, &expected).await?;
         plugin_commands::run_with_registry(
             settings,
             home,
             project,
             plugin_commands::Request {
-                action: if source.is_some() {
-                    "update"
-                } else {
-                    "update-self"
-                }
-                .into(),
-                source: source.clone().unwrap_or_default(),
+                action: "update".into(),
+                source: source.clone(),
             },
-            registry,
+            Some(registry),
         )
         .await?;
     }
     // CLI 可能因信任、离线或 registry 缓存没有安装目标版本，必须复核磁盘。
-    let current = probe().await?;
+    let current = probe()?;
     if current.cmp_precedence(&expected).is_lt() {
-        let target = source.as_deref().unwrap_or("Pi");
         return Err(fail(&format!(
-            "{target} 当前版本为 {current}，未达到目标版本 {expected}。请重新检查更新，或在终端核对 Pi 的安装来源和更新结果。"
+            "{source} 当前版本为 {current}，未达到目标版本 {expected}。请重新检查插件安装结果。"
         )));
     }
-    Ok(if source.is_some() {
-        format!("插件已更新至 {current}。重新连接 Pi 后生效。")
-    } else {
-        format!("Pi 已更新至 {current}。重启 Pi Air 后使用新版本。")
-    })
+    Ok(format!("插件已更新至 {current}。重新连接 Pi 后生效。"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn legacy_self_update_routes_never_run_the_installer() {
+        let temp = tempfile::tempdir().unwrap();
+        let shim = temp
+            .path()
+            .join(if cfg!(windows) { "pi.cmd" } else { "pi" });
+        let sibling = temp.path().join("other-package");
+        let session = temp.path().join("session.jsonl");
+        // 旧入口的内容是破坏性安装夹具：若误放行并运行，它会移走自身再阻塞。
+        let script = if cfg!(windows) {
+            "@move \"%~f0\" \"%~f0.retired\"\r\n@ping -n 10 127.0.0.1 >nul"
+        } else {
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.2.3; exit 0; fi\nmv \"$0\" \"$0.retired\"\nsleep 10"
+        };
+        std::fs::write(&shim, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::fs::write(&sibling, "package-data").unwrap();
+        std::fs::write(&session, "session-data").unwrap();
+        let settings = Settings {
+            pi_path: shim.to_string_lossy().into_owned(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            require_plugin_source(None).unwrap_err().code,
+            "PI_UPDATE_EXTERNAL"
+        );
+        for project in [None, Some(temp.path())] {
+            for (action, source) in [("update-self", ""), ("update", "--self")] {
+                let error = plugin_commands::run(
+                    &settings,
+                    temp.path(),
+                    project,
+                    plugin_commands::Request {
+                        action: action.into(),
+                        source: source.into(),
+                    },
+                )
+                .await
+                .unwrap_err();
+                assert_eq!(
+                    error.code,
+                    if action == "update-self" {
+                        "PLUGIN_ACTION"
+                    } else {
+                        "PLUGIN_SOURCE"
+                    }
+                );
+            }
+        }
+        #[cfg(unix)]
+        assert_eq!(
+            crate::platform::version(&settings).await.unwrap()["version"],
+            "1.2.3"
+        );
+        assert_eq!(std::fs::read_to_string(shim).unwrap(), script);
+        assert_eq!(std::fs::read_to_string(sibling).unwrap(), "package-data");
+        assert_eq!(std::fs::read_to_string(session).unwrap(), "session-data");
+    }
 
     #[tokio::test]
     async fn mirror_first_and_fallback_only_when_needed() {

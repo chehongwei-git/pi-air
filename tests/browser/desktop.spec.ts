@@ -13,7 +13,7 @@ async function mock(
 ) {
   await page.addInitScript(
     ({ count, workspaces, projectCount, updates }) => {
-      let piUpdated = false;
+      let pluginUpdated = false;
       const host = window as any;
       let serial = 0;
       const callbacks = new Map();
@@ -72,7 +72,7 @@ async function mock(
           if (command === 'check_updates')
             return {
               items:
-                updates && !piUpdated && !args.project
+                updates && !args.project && !host.missingPi
                   ? [
                       {
                         source: null,
@@ -80,6 +80,16 @@ async function mock(
                         installed: '1.5.0',
                         latest: '1.6.0',
                       },
+                      ...(!pluginUpdated
+                        ? [
+                            {
+                              source: 'npm:sample-plugin',
+                              name: 'sample-plugin',
+                              installed: '2.0.0',
+                              latest: '2.1.0',
+                            },
+                          ]
+                        : []),
                     ]
                   : [],
               warnings: [],
@@ -92,10 +102,33 @@ async function mock(
               warnings: [],
             };
           if (command === 'apply_update' && updates) {
-            if (args.source !== null || args.latest !== '1.6.0' || args.project)
+            if (
+              args.source !== 'npm:sample-plugin' ||
+              args.latest !== '2.1.0' ||
+              args.project
+            )
               throw new Error('更新目标错误');
-            piUpdated = true;
-            return 'Pi 已更新至 1.6.0。重启 Pi Air 后使用新版本。';
+            pluginUpdated = true;
+            return '插件已更新至 2.1.0。重新连接 Pi 后生效。';
+          }
+          if (command === 'diagnose_pi_environment' && updates) {
+            return {
+              configured: false,
+              entry: null,
+              target: null,
+              version: null,
+              resolutionError: 'PI_NOT_FOUND',
+              inheritedPath: false,
+              candidateLocations: 0,
+              nodeFound: true,
+              npmFound: true,
+              missingEntryPackages: [
+                'C:/用户 目录/私人/npm/node_modules/@earendil-works/pi-coding-agent',
+              ],
+              incompletePackages: [],
+              denied: false,
+              partialScan: false,
+            };
           }
           if (command === 'get_settings')
             return { ...settings, theme: host.themeOverride ?? settings.theme };
@@ -1394,13 +1427,20 @@ test('update notices lead to an inline confirmation and refresh the sidebar coun
 }) => {
   await mock(page, 2, false, 2, true);
   await page.goto('/');
-  await page.getByRole('button', { name: '插件 1 项更新' }).click();
+  await page.getByRole('button', { name: '插件 2 项更新' }).click();
   const panel = page.getByRole('region', { name: '更新检查' });
   await expect(panel).toContainText('1.5.0 → 1.6.0');
-  await panel.getByRole('button', { name: '更新 Pi' }).click();
+  await expect(panel).toContainText('由原安装工具管理');
+  await expect(
+    panel.getByRole('button', { name: '更新 Pi', exact: true }),
+  ).toHaveCount(0);
+  const updatePlugin = panel.getByRole('button', {
+    name: '更新 sample-plugin',
+  });
+  await updatePlugin.click();
   await expect(panel.getByRole('button', { name: '取消' })).toBeFocused();
   await panel.getByRole('button', { name: '取消' }).click();
-  await expect(panel.getByRole('button', { name: '更新 Pi' })).toBeFocused();
+  await expect(updatePlugin).toBeFocused();
   expect(
     await page.evaluate(() =>
       (window as any).ipcCalls.filter(
@@ -1408,15 +1448,85 @@ test('update notices lead to an inline confirmation and refresh the sidebar coun
       ),
     ),
   ).toHaveLength(0);
-  await panel.getByRole('button', { name: '更新 Pi' }).click();
+  await updatePlugin.click();
   await panel.getByRole('button', { name: '确认更新' }).click();
-  await expect(panel).toContainText('Pi 已更新至 1.6.0');
+  await expect(panel).toContainText('插件已更新至 2.1.0');
   await expect(
-    page.getByRole('button', { name: '插件', exact: true }),
+    page.getByRole('button', { name: '插件 1 项更新' }),
   ).toBeVisible();
   await panel.getByRole('button', { name: '检查更新' }).click();
-  await expect(panel).toContainText('未发现可检测的更新');
+  await expect(panel).not.toContainText('sample-plugin');
+  await expect(panel).toContainText('由原安装工具管理');
 });
+
+for (const [theme, width] of [
+  ['light', 1100],
+  ['dark', 740],
+] as const) {
+  test(`Pi diagnosis works without a command (${theme})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mock(page, 2, false, 2, true);
+    await page.addInitScript((theme) => {
+      const host = window as any;
+      host.missingPi = true;
+      host.themeOverride = theme;
+      localStorage.setItem(
+        'pi-desktop-sidebar',
+        JSON.stringify({ sidebar: false }),
+      );
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (value: string) => {
+            host.copiedDiagnostic = value;
+          },
+        },
+      });
+    }, theme);
+    await page.goto('/');
+    await page.getByRole('button', { name: '展开侧栏', exact: true }).click();
+    await page.getByRole('button', { name: '插件', exact: true }).click();
+    await page.getByRole('button', { name: '更新', exact: true }).click();
+    const panel = page.getByRole('region', { name: '更新检查' });
+    const detect = panel.getByRole('button', { name: '检测 Pi 环境' });
+    await detect.focus();
+    await detect.press('Enter');
+    await expect(panel).toContainText('桌面未找到可解析的 Pi 入口');
+    await expect(panel).toContainText('发现 Pi 包目录');
+    await expect(panel.getByRole('button', { name: '重新检测' })).toBeFocused();
+    await panel.getByText('查看诊断详情', { exact: true }).click();
+    await expect(panel).toContainText('私人/npm');
+    await panel.getByRole('button', { name: '复制脱敏摘要' }).click();
+    await expect(panel).toContainText('已复制诊断摘要');
+    const copied: string = await page.evaluate(
+      () => (window as any).copiedDiagnostic,
+    );
+    expect(JSON.parse(copied)).toMatchObject({
+      resolutionError: 'PI_NOT_FOUND',
+      missingEntryPackages: 1,
+    });
+    expect(copied).not.toContain('私人');
+    await panel.getByText('手动修复指引', { exact: true }).click();
+    await page.screenshot({
+      path: testInfo.outputPath(`pi-environment-${theme}.png`),
+    });
+    expect(
+      await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    await panel.getByRole('button', { name: '打开 Pi 连接设置' }).click();
+    await expect(
+      page.getByRole('textbox', { name: 'Pi 入口路径' }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        (window as any).ipcCalls.filter(
+          (call: any) => call.command === 'apply_update',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+}
 
 test('settings use native nested menus and remain inside the viewport', async ({
   page,

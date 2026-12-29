@@ -66,7 +66,6 @@ pub(crate) async fn run_with_registry(
     registry: Option<&str>,
 ) -> Result<Value> {
     let args = match request.action.as_str() {
-        "update-self" if project.is_none() => vec!["update", "--self"],
         "install" => {
             source(&request.source)?;
             vec!["install", request.source.as_str()]
@@ -141,11 +140,7 @@ pub(crate) async fn run_with_registry(
     if !status.success() {
         return Err(AppError::new(
             "PLUGIN_COMMAND",
-            if request.action == "update-self" {
-                "Pi 更新失败。请检查安装方式，或在终端运行 pi update --self 查看详情。"
-            } else {
-                "Pi 操作未成功，可能存在部分变更。请重新读取配置并通过 Pi CLI 检查；为保护凭据，此页不展示安装脚本或认证的原始输出。"
-            },
+            "Pi 操作未成功，可能存在部分变更。请重新读取配置并通过 Pi CLI 检查；为保护凭据，此页不展示安装脚本或认证的原始输出。",
         ));
     }
     Ok(

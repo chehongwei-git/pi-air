@@ -74,7 +74,7 @@ fn fallback_dirs() -> Vec<PathBuf> {
 }
 
 /// 显式运行时优先，确保脚本中的 env node 与直接启动 JS 使用同一目录。
-fn search_path(settings: &Settings) -> Result<std::ffi::OsString> {
+pub(crate) fn search_path(settings: &Settings) -> Result<std::ffi::OsString> {
     let mut paths = Vec::new();
     if !settings.runtime_path.is_empty() {
         let runtime = Path::new(&settings.runtime_path);
@@ -103,19 +103,20 @@ fn candidates(settings: &Settings, name: &str) -> Result<Vec<PathBuf>> {
 
 /// 显式配置优先，随后 PATH 与常见目录；标准 npm shim 解析 bin 而非执行 cmd。
 pub fn discover(settings: &Settings) -> Result<LaunchSpec> {
+    discover_entry(settings).map(|(_, spec)| spec)
+}
+
+/// 诊断复用启动解析顺序，而不是用 PATH 中第一个同名文件推测桌面入口。
+pub(crate) fn discover_entry(settings: &Settings) -> Result<(PathBuf, LaunchSpec)> {
     if !settings.pi_path.trim().is_empty() {
-        return resolve(Path::new(&settings.pi_path), settings);
+        let path = PathBuf::from(&settings.pi_path);
+        return resolve(&path, settings).map(|spec| (path, spec));
     }
-    let names = if cfg!(windows) {
-        vec!["pi.exe", "pi.cmd", "pi"]
-    } else {
-        vec!["pi"]
-    };
-    for name in names {
+    for name in pi_names() {
         for path in candidates(settings, name)? {
             if path.is_file() {
                 if let Ok(spec) = resolve(&path, settings) {
-                    return Ok(spec);
+                    return Ok((path, spec));
                 }
             }
         }
@@ -124,6 +125,14 @@ pub fn discover(settings: &Settings) -> Result<LaunchSpec> {
         "PI_NOT_FOUND",
         "未找到 Pi。请安装 Pi，或在设置中指定入口路径与 Node 运行时。",
     ))
+}
+
+pub(crate) fn pi_names() -> &'static [&'static str] {
+    if cfg!(windows) {
+        &["pi.exe", "pi.cmd", "pi"]
+    } else {
+        &["pi"]
+    }
 }
 
 /// 支持脚本+运行时、原生入口及 npm 安装布局；未知 cmd 明确拒绝。
@@ -135,8 +144,8 @@ fn resolve(path: &Path, settings: &Settings) -> Result<LaunchSpec> {
     let parent = path.parent().unwrap_or(Path::new("."));
     let package = parent.join("node_modules/@earendil-works/pi-coding-agent/package.json");
     let script = if package.is_file() && matches!(ext, "cmd" | "ps1" | "") {
-        let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&package)?)
-            .map_err(|_| AppError::new("PI_PACKAGE", "Pi package.json 无效"))?;
+        let value = crate::plugins::document(&package)
+            .map_err(|_| AppError::new("PI_PACKAGE", "无法读取 Pi package.json"))?;
         let bin = value
             .pointer("/bin/pi")
             .and_then(|v| v.as_str())

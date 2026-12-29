@@ -225,11 +225,11 @@
       desktop.builtinRequest = null;
   }
   let settingsTrigger: HTMLElement | null = null;
-  function openSettings(): void {
+  function openSettings(section: typeof settingsSection = 'appearance'): void {
     if (pluginsOpen && pluginsPage) {
       pluginsPage.requestLeave(() => {
         pluginsOpen = false;
-        openSettings();
+        openSettings(section);
       });
       return;
     }
@@ -239,7 +239,7 @@
         ? document.activeElement
         : null;
     sidebarCollection = null;
-    settingsSection = 'appearance';
+    settingsSection = section;
     settingsOpen = true;
     sidebar = window.innerWidth > 900;
   }
@@ -1126,7 +1126,7 @@
       <button
         class="sidebar-settings"
         aria-current={settingsVisible ? 'page' : undefined}
-        onclick={openSettings}
+        onclick={() => openSettings()}
         ><Icon name="settings" size={19} /><span>设置</span
         >{#if settingsUnsaved}<small class="unsaved-hint">未保存更改</small
           >{:else}<small>本地 Pi · RPC</small>{/if}</button
@@ -1246,8 +1246,9 @@
                           desktop.connect(desktop.project),
                         )}>重新连接</button
                     >{/if}
-                  <button class="text-button" onclick={openSettings}
-                    >设置</button
+                  <button
+                    class="text-button"
+                    onclick={() => openSettings('connection')}>设置</button
                   >
                 {/snippet}
               </MessageNotice>
@@ -1355,6 +1356,7 @@
           <Page
             bind:this={pluginsPage}
             {updates}
+            onsettings={() => openSettings('connection')}
             projects={workspace.projects}
             sessions={workspace.sessions}
             onclose={() => void closePlugins()}
@@ -1775,8 +1777,7 @@
             {#key desktop}<CommandComposer
                 {desktop}
                 onsettings={() => {
-                  openSettings();
-                  settingsSection = 'models';
+                  openSettings('models');
                 }}
                 active={!locationProject &&
                   !settingsVisible &&

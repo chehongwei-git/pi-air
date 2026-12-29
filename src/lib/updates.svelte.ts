@@ -41,7 +41,8 @@ export class Updates {
 
   async apply(project: string | null, item: AvailableUpdate) {
     const key = project ?? '';
-    if (this.applying || this.scopes[key]?.checking) return;
+    // Pi 本体没有安全的自动写入路径，即使收到旧式更新条目也不发安装请求。
+    if (!item.source || this.applying || this.scopes[key]?.checking) return;
     this.applying = true;
     try {
       const message = await invoke<string>('apply_update', {

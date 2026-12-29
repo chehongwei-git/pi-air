@@ -1,5 +1,12 @@
 # 排错
 
+## Pi 更新中断，或终端提示找不到 Pi
+
+在全局「插件 → 更新 → Pi 环境诊断」重新检测。即使 Pi 完全无法启动，该入口仍可工作。包存在但入口缺失、桌面与终端路径不同、原包目录有残缺，处理方式不同；先核对实际来源，勿盲装 latest、修改系统 PATH 或删除全局包目录。若此前安装被中断，请先在原安装工具一侧确认任务已退出。Pi Air 不替换外部 Pi，也没有旧版本备份可代为恢复。具体决策和故障边界见 [Pi CLI 更新可靠性](pi-cli-upgrade-safety.md)。
+
+1. 在原终端和原 Node 版本下，Windows 用 `Get-Command pi -All`，macOS/Linux 用 `command -v pi`。若终端的入口能正常启动，而桌面找不到，优先在「Pi 连接」设置指定这个入口及对应运行时。无需重装或更改系统 PATH。
+2. 若入口或包损坏，先认清原来用的是哪个安装器。仅当已确认是 npm 全局安装时，在原 Node 环境运行 `npm prefix -g` 和 `npm root -g` 核对本次操作将指向原安装。只有用户明确接受修改该前缀、且知道原包名与精确版本时，才考虑手动执行 `npm install -g --ignore-scripts --prefix "<已确认的原前缀>" "<原包名>@<已确认的版本>"`。这是外部全局操作，不能保证回滚；断网且没有已验证的本地材料时不要盲试。其他来源应使用原安装器的恢复流程。
+3. 修复后重新核对终端解析到的**原入口**及 `pi --version`，再在 Pi Air 重新检测并按需重新连接。若终端解析到另一个安装，不能据此认为原安装已恢复。
 “Ctrl+C 退出后再次启动提示 Port 1420 is already in use”：使用 `npm run desktop`，该入口在同一个 Node 进程中运行 Vite 和 Tauri CLI，退出时释放开发端口，避免 npm/shell 层级中的 Vite 子进程残留。正常返回和启动失败还会主动关闭 Vite。回归检查：`node --test scripts/desktop.test.mjs`。直接运行 `npm run tauri -- dev` 仍使用 Tauri 原有的 beforeDevCommand 启动链。
 
 如果旧版启动已留下占用进程，需先结束该残留实例一次；新入口不会自动终止未知的端口占用者。Windows 可在 PowerShell 用 `Get-NetTCPConnection -LocalPort 1420 -State Listen` 查看 OwningProcess，再用 `Get-CimInstance Win32_Process -Filter "ProcessId = <PID>" | Select-Object ProcessId, CommandLine` 确认属于本项目的 Vite，最后执行 `Stop-Process -Id <PID>`。不要批量结束所有 Node 进程。

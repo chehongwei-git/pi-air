@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { errorMessage } from '../client';
+  import PiEnvironment from './PiEnvironment.svelte';
   import type { AvailableUpdate, Updates } from '../updates.svelte';
 
   let {
@@ -10,6 +11,7 @@
     blocked,
     catalogBusy,
     onapply,
+    onsettings,
   }: {
     updates: Updates;
     project: string;
@@ -17,6 +19,7 @@
     blocked: boolean;
     catalogBusy: boolean;
     onapply: () => void;
+    onsettings: () => void;
   } = $props();
   const check = $derived(updates.scopes[project]);
   const disabled = $derived(
@@ -46,7 +49,7 @@
     else checkButton?.focus();
   }
   async function apply(item: AvailableUpdate) {
-    if (disabled || blocked) return;
+    if (!item.source || disabled || blocked) return;
     onapply();
     status = '正在更新…';
     failure = '';
@@ -90,19 +93,22 @@
               <strong>{item.name}</strong>
               <p>{item.installed} → {item.latest}</p>
             </div>
-            <button
-              disabled={disabled || blocked || !!selected}
-              aria-label={'更新 ' + item.name}
-              onclick={(event) => select(item, event.currentTarget)}
-              >更新</button
-            >
+            {#if item.source}
+              <button
+                disabled={disabled || blocked || !!selected}
+                aria-label={'更新 ' + item.name}
+                onclick={(event) => select(item, event.currentTarget)}
+                >更新</button
+              >
+            {:else}
+              <small>由原安装工具管理</small>
+            {/if}
           </div>
           {#if selected?.source === item.source && selected}
             <div class="confirmation">
               <p>
-                {item.name} 将从 {item.installed} 更新到 {item.latest} 或更新版本。{item.source
-                  ? '插件将在重新连接 Pi 后生效。'
-                  : '更新后请重启 Pi Air。'}
+                {item.name} 将从 {item.installed} 更新到 {item.latest} 或更新版本。插件将在重新连接
+                Pi 后生效。
               </p>
               <div class="actions">
                 <button
@@ -121,13 +127,16 @@
         </li>
       {/each}
     </ul>
-    {#if blocked}<p>请在会话空闲时更新。</p>{/if}
+    {#if blocked && check.report.items.some((item) => item.source)}<p>
+        请在会话空闲时更新插件。
+      </p>{/if}
   {:else if check?.report && !check.report.warnings.length && !check.error && !check.checking && !status}
     <p role="status">未发现可检测的更新。</p>
   {/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-  <p>支持 Pi 和使用 npm 标签的安装包。Git 插件可在扩展列表中手动更新。</p>
+  <p>可在此更新使用 npm 标签的插件。Git 插件可在扩展列表中手动更新。</p>
+  {#if !project}<PiEnvironment {onsettings} />{/if}
 </section>
 
 <style>

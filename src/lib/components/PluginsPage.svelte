@@ -32,12 +32,14 @@
     onclose,
     api = pluginBridge,
     updates,
+    onsettings = () => {},
   }: {
     projects: { path: string; name?: string }[];
     sessions: Session[];
     onclose: () => void;
     api?: typeof pluginBridge;
     updates?: Updates;
+    onsettings?: () => void;
   } = $props();
   let tab = $state<'mcp' | 'skills' | 'extensions'>('mcp');
   let project = $state('');
@@ -534,6 +536,7 @@
                 session.run !== 'idle' || session.connection === 'starting',
             )}
             {catalogBusy}
+            {onsettings}
             onapply={() => {
               updatesExpanded = true;
             }}

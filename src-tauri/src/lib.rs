@@ -9,6 +9,7 @@ mod model_config;
 mod model_discovery;
 mod new_session;
 mod npm_registry;
+mod pi_environment;
 mod platform;
 mod project_commands;
 mod project_merge;
@@ -701,6 +702,15 @@ async fn check_updates(
     .await
 }
 
+/// 独立于 Pi 启动和网络读取本机线索。
+#[tauri::command]
+async fn diagnose_pi_environment(state: State<'_, AppState>) -> Result<pi_environment::Report> {
+    let settings = state.config()?;
+    tokio::task::spawn_blocking(move || pi_environment::inspect(&settings))
+        .await
+        .map_err(|_| AppError::new("PI_DIAGNOSTIC", "Pi 环境诊断未完成"))
+}
+
 /// 与现有安装命令共用锁，避免同时修改包目录。
 #[tauri::command]
 async fn apply_update(
@@ -710,6 +720,7 @@ async fn apply_update(
     source: Option<String>,
     latest: String,
 ) -> Result<String> {
+    let source = updates::require_plugin_source(source)?;
     let _gate = state
         .plugin_operations
         .try_lock()
@@ -736,9 +747,6 @@ async fn plugin_command(
     project: Option<String>,
     request: plugin_commands::Request,
 ) -> Result<Value> {
-    if request.action == "update-self" {
-        return Err(AppError::new("PLUGIN_ACTION", "请使用专用的 Pi 更新入口"));
-    }
     let _gate = state.plugin_operations.lock().await;
     let home = app
         .path()
@@ -846,6 +854,7 @@ pub fn run() {
             plugin_detail,
             plugin_command,
             check_updates,
+            diagnose_pi_environment,
             apply_update,
             pick_files,
             paste_files,
