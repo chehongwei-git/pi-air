@@ -1,6 +1,6 @@
 [package]
 name = "pi-air"
-version = "2026.12.10"
+version = "2026.12.31"
 description = "A lightweight desktop host for your installed Pi"
 license = "Apache-2.0"
 edition = "2021"

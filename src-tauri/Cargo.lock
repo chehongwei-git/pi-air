@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "pi-air"
-version = "2026.12.10"
+version = "2026.12.31"
 dependencies = [
  "base64 0.22.1",
  "chrono",
