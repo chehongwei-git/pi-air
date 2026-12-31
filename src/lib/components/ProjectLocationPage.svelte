@@ -385,8 +385,12 @@
     margin-bottom: 28px;
   }
   h1 {
-    font-size: 22px;
+    font-size: var(--page-title-size);
+    font-weight: 600;
     margin: 20px 0 4px;
+  }
+  header p {
+    overflow-wrap: anywhere;
   }
   header p,
   .help,

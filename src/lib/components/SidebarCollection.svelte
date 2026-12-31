@@ -15,6 +15,7 @@
     exportBusy: boolean;
   } = $props();
   let search = $state('');
+  let searchInput: HTMLInputElement;
   let kind = $state('all');
   let project = $state('*');
   let limit = $state(50);
@@ -95,6 +96,7 @@
     search = '';
     kind = 'all';
     project = '*';
+    searchInput.focus();
   }
   async function restore(item: SidebarItem): Promise<void> {
     const buttons = [
@@ -123,7 +125,6 @@
 <section class="collection" aria-label="已归档" bind:this={root}>
   <header>
     <div>
-      <p class="eyebrow">历史管理</p>
       <h1 tabindex="-1" bind:this={heading}>
         已归档 <span>{items.length}</span>
       </h1>
@@ -131,7 +132,7 @@
     <button onclick={onclose}>返回对话</button>
   </header>
   <p class="description">
-    暂时收起的项目和会话，按所属项目整理，可随时恢复。归档项目会一并隐藏其会话，原始文件均保留。
+    归档项目会同时隐藏其会话。原始文件保留，可随时恢复。
   </p>
   <div class="categories" role="group" aria-label="归档分类">
     {#each categories as category}<button
@@ -151,6 +152,13 @@
     <div class="search-box">
       <Icon name="search" size={17} /><input
         aria-label="搜索已归档"
+        bind:this={searchInput}
+        onkeydown={(event) => {
+          if (event.key !== 'Escape' || event.isComposing || !search) return;
+          event.preventDefault();
+          event.stopPropagation();
+          search = '';
+        }}
         placeholder="搜索名称、项目或路径"
         bind:value={search}
       />
@@ -265,7 +273,8 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 34px clamp(16px, 4vw, 40px);
+    padding: 20px var(--page-gutter);
+    container-type: inline-size;
   }
   header {
     display: flex;
@@ -273,13 +282,9 @@
     justify-content: space-between;
     gap: 16px;
   }
-  .eyebrow {
-    color: var(--muted);
-    font-size: 13px;
-    margin: 0 0 8px;
-  }
   h1 {
-    font-size: 28px;
+    font-size: var(--page-title-size);
+    font-weight: 600;
     margin: 0;
   }
   h1 span {
@@ -290,7 +295,8 @@
   .description {
     font-size: 14px;
     line-height: 1.7;
-    margin: 20px 0 24px;
+    margin: 8px 0 20px;
+    color: var(--muted);
   }
   .categories {
     display: flex;
@@ -433,5 +439,21 @@
   .load-more {
     display: block;
     margin: 24px auto;
+  }
+  /* 根据内容区而非窗口宽度换行，避免侧栏占用空间后文件名被压成单列。 */
+  @container (max-width: 520px) {
+    li {
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .item-actions {
+      width: 100%;
+    }
+    .filters {
+      gap: 10px;
+    }
+    .search-box {
+      flex-basis: 100%;
+    }
   }
 </style>

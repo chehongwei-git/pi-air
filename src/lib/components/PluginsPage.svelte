@@ -407,9 +407,7 @@
 <section class="plugins-page" aria-label="插件管理">
   <header>
     <div>
-      <p class="eyebrow">本地工作空间</p>
       <h1 bind:this={heading} tabindex="-1">插件</h1>
-      <p>为 Pi 连接工具、装配技能与扩展。</p>
     </div>
     <div class="header-actions">
       {#if updates}<button
@@ -948,23 +946,23 @@
     flex-direction: column;
     color: var(--text);
     container-type: inline-size;
-    --plugin-gutter: clamp(20px, 4cqi, 40px);
+    --plugin-gutter: var(--page-gutter);
   }
   header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 20px;
-    padding: 30px
+    padding: 20px
       max(
         var(--plugin-gutter),
         calc((100% - 1040px) / 2 + var(--plugin-gutter))
       )
-      24px;
+      20px;
   }
   h1 {
     margin: 0;
-    font-size: 28px;
+    font-size: var(--page-title-size);
     font-weight: 600;
   }
   p {
@@ -972,11 +970,6 @@
     font-size: 13px;
     line-height: 1.7;
     margin: 6px 0 0;
-  }
-  .eyebrow {
-    color: var(--accent);
-    font-size: 12px;
-    margin: 0 0 6px;
   }
   button {
     display: inline-flex;
@@ -1453,9 +1446,6 @@
   @container (max-width:400px) {
     header {
       padding: 16px 20px;
-    }
-    header p {
-      display: none;
     }
     h1 {
       font-size: 24px;

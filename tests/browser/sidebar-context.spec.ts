@@ -1,5 +1,70 @@
 import { test, expect } from '@playwright/test';
 
+test('会话操作键盘循环、外部关闭与搜索选中', async ({ page }) => {
+  const menu = page.getByRole('button', { name: '会话菜单' });
+  await menu.press('ArrowDown');
+  const actions = page.locator('.session-menu button:enabled');
+  await expect(actions.first()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(actions.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(actions.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.locator('.session-title').click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  const search = page.getByRole('textbox', { name: '搜索历史会话' });
+  await search.fill('会话');
+  await search.press('ControlOrMeta+k');
+  await expect(search).toHaveValue('会话');
+  await page.keyboard.type('02');
+  await expect(search).toHaveValue('02');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await page.screenshot({ path: 'test-results/workspace-focus.png' });
+});
+
+test('归档清除搜索保留分类，设置窄窗方向键不自动切页', async ({ page }) => {
+  await page.getByRole('button', { name: '已归档', exact: true }).click();
+  const category = page
+    .getByRole('group', { name: '归档分类' })
+    .getByRole('button', { name: /^项目/ });
+  await category.click();
+  const search = page.getByRole('textbox', { name: '搜索已归档' });
+  await search.fill('不存在的项目');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(category).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '清除筛选' }).click();
+  await expect(search).toBeFocused();
+  await page.screenshot({ path: 'test-results/archive-focus.png' });
+  await page.getByRole('button', { name: /^设置/ }).click();
+  const nav = page.getByRole('navigation', { name: '设置分类' });
+  const first = nav.getByRole('button').first();
+  await expect(first).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await first.press('End');
+  await expect(nav.getByRole('button').last()).toBeFocused();
+  await expect(first).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.screenshot({ path: 'test-results/settings-compact.png' });
+  await page.setViewportSize({ width: 480, height: 640 });
+  await first.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(nav.getByRole('button').nth(1)).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  const layout = page.locator('.settings-layout');
+  expect(
+    await layout.evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: 'test-results/settings-small.png' });
+});
+
 const longTitle =
   '用 Playwright 检查中文和 English 混排时的会话标题是否完整可读';
 

@@ -301,6 +301,7 @@
     }
     if (key === 'recent') recentOpen = !recentOpen;
   }
+  let drawerOrigin: HTMLElement | null = null;
   async function setSidebar(open: boolean): Promise<void> {
     if (!open && editing) {
       document
@@ -308,14 +309,28 @@
         ?.focus();
       return;
     }
+    // 管理页没有常驻的展开按钮，快捷键打开抽屉时记住当前编辑位置。
+    const origin = document.activeElement;
+    if (open && !sidebar) {
+      drawerOrigin =
+        origin instanceof HTMLElement && origin.closest('.main-pane')
+          ? origin
+          : null;
+    }
     sidebar = open;
     await tick();
-    (open
-      ? searchInput
-      : document.querySelector<HTMLElement>(
-          '.main-pane [aria-label="展开侧栏"]',
-        )
-    )?.focus({ preventScroll: true });
+    if (open) {
+      searchInput?.focus({ preventScroll: true });
+      return;
+    }
+    const trigger = document.querySelector<HTMLElement>(
+      '.main-pane [aria-label="展开侧栏"]',
+    );
+    // 隐藏的对话仍保留布局尺寸，不能用几何信息判断入口能否获得焦点。
+    const target =
+      trigger && !trigger.closest('[inert]') ? trigger : drawerOrigin;
+    drawerOrigin = null;
+    target?.focus({ preventScroll: true });
   }
   async function finishRename(): Promise<void> {
     const origin = editing?.origin;
@@ -434,6 +449,49 @@
   let renameValue = $state('');
   let sessionMenu = $state(false);
   let sessionMenuTrigger: HTMLButtonElement;
+  const mac = /Mac/i.test(navigator.platform);
+  const shortcut = mac ? '⌘' : 'Ctrl+';
+
+  // 保留普通按钮的 Tab 顺序，方向键只在会话操作区内循环，跳过不可用项。
+  async function navigateSessionMenu(event: KeyboardEvent) {
+    const { key, target } = event;
+    const wrap = sessionMenuTrigger?.parentElement;
+    if (!wrap || !(target instanceof Node) || !wrap.contains(target)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    if (!sessionMenu && (key === 'Home' || key === 'End')) return;
+    event.preventDefault();
+    sessionMenu = true;
+    await tick();
+    const buttons = Array.from(
+      wrap.querySelectorAll<HTMLButtonElement>('.session-menu button:enabled'),
+    );
+    if (!sessionMenu || !buttons.length) return;
+    const index = buttons.findIndex((button) => button === target);
+    const last = buttons.length - 1;
+    const next =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? last
+          : key === 'ArrowUp'
+            ? index <= 0
+              ? last
+              : index - 1
+            : (index + 1) % buttons.length;
+    buttons[next].focus();
+  }
+
+  // 点击不可聚焦的空白处也应收起菜单；不抢走外部操作的焦点。
+  function dismissSessionMenu(event: Event) {
+    if (
+      sessionMenu &&
+      event.target instanceof Node &&
+      !sessionMenuTrigger?.parentElement?.contains(event.target)
+    ) {
+      sessionMenu = false;
+    }
+  }
   let exportTarget = $state.raw<{
     path: string;
     title: string;
@@ -562,9 +620,29 @@
       themeDark = media.matches;
     };
     media.addEventListener('change', change);
+    // 管理页从双栏切换到抽屉时，不遮挡正在编辑的表单，也不打断侧栏操作。
+    const compact = window.matchMedia('(max-width: 900px)');
+    const keepContentVisible = () => {
+      if (
+        !compact.matches ||
+        !sidebar ||
+        editing ||
+        document.activeElement?.closest('.sidebar')
+      )
+        return;
+      if (
+        settingsVisible ||
+        pluginsOpen ||
+        sidebarCollection ||
+        locationProject
+      )
+        sidebar = false;
+    };
+    compact.addEventListener('change', keepContentVisible);
     return () => {
       window.clearInterval(updateTimer);
       media.removeEventListener('change', change);
+      compact.removeEventListener('change', keepContentVisible);
       workspace.dispose();
       void stopClose.then((stop) => stop());
     };
@@ -662,7 +740,12 @@
   }
   /** 快捷键与普通输入不冲突；原生 dialog 已处理 Escape/焦点约束。 */
   function keydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || event.isComposing) return;
+    // 方向键保留浏览器的默认行为，除非焦点确实位于操作区。
+    if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      void navigateSessionMenu(event);
+      if (event.defaultPrevented) return;
+    }
     if (event.key === 'Escape' && sessionMenu) {
       event.preventDefault();
       sessionMenu = false;
@@ -715,8 +798,7 @@
       event.preventDefault();
       if (key === 'n') newChat();
       if (key === 'k') {
-        sidebar = true;
-        queueMicrotask(() => searchInput?.focus());
+        void setSidebar(true).then(() => searchInput?.select());
       }
       if (key === 'b') void setSidebar(!sidebar);
       if (key === ',') openSettings();
@@ -758,11 +840,19 @@
       await navigator.clipboard.writeText(desktop.snapshot.sessionFile);
       desktop.notice = '会话路径已复制';
     }
-    sessionMenu = false;
+    if (sessionMenu) {
+      sessionMenu = false;
+      sessionMenuTrigger?.focus({ preventScroll: true });
+    }
   }
 </script>
 
-<svelte:window onkeydown={keydown} onfocus={focus} />
+<svelte:window
+  onkeydown={keydown}
+  onfocus={focus}
+  onpointerdown={dismissSessionMenu}
+  onfocusin={dismissSessionMenu}
+/>
 <SidebarContextMenu
   onlocate={openProjectLocation}
   onexport={openExport}
@@ -827,14 +917,15 @@
       <strong>pi-air</strong><button
         class="icon-button"
         aria-label="收起侧栏"
-        title="Ctrl/Cmd+B"
+        title={`收起侧栏 (${shortcut}B)`}
         onclick={() => {
           void setSidebar(false);
         }}><Icon name="panel" /></button
       >
     </div>
     <button class="nav-new" onclick={() => newChat()}
-      ><Icon name="plus" size={19} /><span>新对话</span><kbd>⌘ / Ctrl N</kbd
+      ><Icon name="plus" size={19} /><span>新对话</span><kbd aria-hidden="true"
+        >{shortcut}N</kbd
       ></button
     >
     <div class="search-box">
@@ -844,6 +935,7 @@
         disabled={!!editing}
         placeholder="搜索会话"
         aria-label="搜索历史会话"
+        aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
       />
       {#if search}<button
           class="icon-button"
@@ -852,8 +944,8 @@
           onclick={() => {
             search = '';
             searchInput.focus();
-          }}>×</button
-        >{/if}
+          }}><Icon name="close" size={16} /></button
+        >{:else}<kbd aria-hidden="true">{shortcut}K</kbd>{/if}
     </div>
     {#if searching}<p class="sidebar-search-summary" role="status">
         搜索结果 · {recentSessions.length} 个会话
@@ -1463,6 +1555,7 @@
               aria-expanded={sessionMenu}
               bind:this={sessionMenuTrigger}
               onclick={() => {
+                sessionMenuTrigger.focus({ preventScroll: true });
                 sessionMenu = !sessionMenu;
               }}><Icon name="more" /></button
             >{#if sessionMenu}<div class="session-menu">

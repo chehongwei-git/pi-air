@@ -141,10 +141,17 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '检查关联' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.setViewportSize({ width: 760, height: 700 });
+    // 跨过抽屉断点不应遮挡目录输入；仍验证手动打开和收起不会丢失路径。
+    await expect(page.locator('.sidebar')).toBeHidden();
+    await expect(path).toBeFocused();
+    await path.press('ControlOrMeta+b');
     await page
       .getByRole('complementary', { name: '项目与历史会话' })
       .getByRole('button', { name: '收起侧栏', exact: true })
       .click();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    await expect(path).toBeFocused();
+    await expect(path).toHaveValue(target);
     await page.screenshot({
       path: `test-results/project-location-${theme}.png`,
       fullPage: true,

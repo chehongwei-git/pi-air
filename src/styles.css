@@ -20,7 +20,11 @@
   --answer-line-height: 1.8;
   --user-text-line-height: 1.7;
   --sidebar-width: 288px;
-  --radius-panel: 16px;
+  --radius-panel: 14px;
+  --radius-control: 8px;
+  --page-title-size: clamp(22px, 2vw, 25px);
+  --page-gutter: clamp(18px, 3vw, 36px);
+  --focus-ring: color-mix(in srgb, var(--accent) 24%, transparent);
   --input-surface: #f7f8fa;
   --selected: #e3ece8;
   color: var(--text);
@@ -29,18 +33,18 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --bg: #fff;
-  --sidebar: #f7f7f8;
+  --sidebar: #f5f6f7;
   --surface: #f2f3f5;
   --hover: #eaecef;
   --text: #262725;
-  --muted: #646b73;
-  --border: #e7e7e3;
+  --muted: #59616b;
+  --border: #dfe2e5;
   --accent: #2b6150;
   --accent-soft: #e9f1ec;
   --error: #a33a36;
   --warning: #8a5a12;
   --warning-soft: #fdf3e0;
-  --shadow: 0 8px 40px #0000000c;
+  --shadow: 0 4px 18px #11182714;
   --diff-added: #245b37;
   --diff-added-bg: #e8f3e9;
   --diff-removed: #a52b32;
@@ -66,7 +70,7 @@
   --surface: #2b2d31;
   --hover: #35383d;
   --text: #eceef1;
-  --muted: #a5acb6;
+  --muted: #b2b9c2;
   --border: #3b3e44;
   --accent: #b6d5be;
   --accent-soft: #2b3b30;
@@ -103,9 +107,9 @@ button {
   color: inherit;
   cursor: pointer;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
-  padding: 9px 13px;
+  padding: 7px 12px;
   transition: background 0.12s;
 }
 button:hover:not(:disabled) {
@@ -119,9 +123,10 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
+summary:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 input,
 textarea,
@@ -129,8 +134,9 @@ select {
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  accent-color: var(--accent);
   min-width: 0;
 }
 textarea {
@@ -163,12 +169,13 @@ button svg {
   font-size: 13px;
 }
 .primary {
-  background: var(--text);
+  background: var(--accent);
   color: var(--bg);
-  border-color: var(--text);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 .primary:hover:not(:disabled) {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 78%, var(--text));
   border-color: var(--accent);
 }
 .sr-only {
@@ -206,7 +213,7 @@ button svg {
   align-items: center;
   gap: 9px;
   height: 38px;
-  margin-bottom: 22px;
+  margin-bottom: 12px;
   padding: 0 4px;
   white-space: nowrap;
 }
@@ -225,12 +232,16 @@ button svg {
   align-items: center;
   gap: 10px;
   border: 0;
-  padding: 11px 9px;
+  padding: 9px;
+  font-weight: 550;
   text-align: left;
   font-size: 14px;
   white-space: nowrap;
 }
-.nav-new kbd {
+.nav-new kbd,
+.search-box kbd {
+  white-space: nowrap;
+  font-weight: 500;
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
@@ -240,19 +251,30 @@ button svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 5px 0 10px;
+  margin: 6px 0 12px;
   padding: 0 9px;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--muted);
 }
+.search-box:focus-within,
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.search-box .icon-button {
+  padding: 4px;
+  flex: none;
+}
 .search-box input {
   background: transparent;
   border: 0;
-  padding: 10px 0;
+  padding: 8px 0;
   width: 100%;
   font-size: 13px;
-  outline-offset: 0;
+  /* 搜索框共用外圈，清除按钮仍有独立的键盘焦点。 */
+  outline: none;
 }
 .section-label {
   display: flex;
@@ -323,8 +345,10 @@ button svg {
 .session-row.active {
   background: var(--selected);
 }
-.session-row:focus-within {
-  outline: 2px solid var(--accent);
+.session-row.active .history-title {
+  font-weight: 600;
+}
+.session-row button:focus-visible {
   outline-offset: -2px;
 }
 
@@ -529,6 +553,7 @@ button svg {
   margin-top: 6px;
 }
 .sidebar-settings[aria-current='page'] {
+  font-weight: 600;
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -838,10 +863,10 @@ button svg {
 }
 .welcome-logo {
   color: var(--accent);
-  margin-bottom: 22px;
+  margin-bottom: 14px;
 }
 .welcome h1 {
-  font-size: clamp(26px, 2.5vw, 32px);
+  font-size: clamp(24px, 2.3vw, 30px);
   font-weight: 600;
   letter-spacing: 0;
   margin: 0 0 14px;
@@ -1068,12 +1093,9 @@ button svg {
 .composer {
   background: var(--input-surface);
   border: 1px solid var(--border);
-  border-radius: 24px;
-  padding: 20px 18px 14px;
+  border-radius: 18px;
+  padding: 16px 16px 12px;
   position: relative;
-}
-.composer:focus-within {
-  border-color: var(--accent);
 }
 .composer.disabled {
   opacity: 0.65;
@@ -1141,8 +1163,11 @@ button svg {
   border-radius: 9px;
   font-size: 13px;
 }
-.send-button:hover:not(:disabled) {
+.send-button:not(:disabled) {
   background: var(--accent);
+}
+.send-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 78%, var(--text));
 }
 .send-button:disabled {
   opacity: 0.22;
@@ -2242,6 +2267,7 @@ dialog::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
   .sidebar {
+    max-width: 100%;
     position: absolute;
     left: 0;
     top: 0;

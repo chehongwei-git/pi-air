@@ -51,7 +51,7 @@
       id: 'appearance',
       label: '外观',
       icon: 'panel',
-      description: '让工作空间更合你的习惯。',
+      description: '调整界面主题和缩放比例。',
     },
     {
       id: 'connection',
@@ -72,6 +72,35 @@
       description: '管理会话历史的读取位置。',
     },
   ];
+  function moveCategoryFocus(
+    event: KeyboardEvent & { currentTarget: HTMLButtonElement },
+  ) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
+      return;
+    const { key, currentTarget } = event;
+    if (
+      ![
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'Home',
+        'End',
+      ].includes(key)
+    )
+      return;
+    event.preventDefault();
+    const buttons = Array.from(
+      currentTarget.parentElement!.querySelectorAll('button'),
+    );
+    const delta = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+    const index =
+      (buttons.indexOf(currentTarget) + delta + buttons.length) %
+      buttons.length;
+    buttons[
+      key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : index
+    ].focus();
+  }
   const themes = [
     { id: 'system', label: '跟随系统' },
     { id: 'light', label: '浅色' },
@@ -260,9 +289,7 @@
 <section class="settings-page" aria-label="应用设置">
   <header class="page-header">
     <div>
-      <p class="eyebrow">工作空间偏好</p>
       <h1 bind:this={heading} tabindex="-1">设置</h1>
-      <p>为你的本地工作空间，做一点调整。</p>
     </div>
     <button
       class="return-button"
@@ -281,10 +308,12 @@
   </header>
   <div class="settings-layout">
     <nav aria-label="设置分类">
+      <!-- 方向键只移动焦点，避免浏览分类时触发模型加载。 -->
       {#each sections as item}
         {@const pending = changed[item.id as keyof typeof changed]}
         <button
           class:active={section === item.id}
+          onkeydown={moveCategoryFocus}
           aria-current={section === item.id ? 'page' : undefined}
           title={pending ? `${item.label}有未保存的更改` : undefined}
           onclick={() => {
@@ -297,11 +326,7 @@
             ></span>{/if}</button
         >
       {/each}
-      <div class="local-note">
-        <Icon name="pi" size={21} /><strong>本地运行，由你掌控</strong>
-        <p>偏好保存在这台设备上。</p>
-        {#if desktop.version}<span>Pi {desktop.version}</span>{/if}
-      </div>
+      {#if desktop.version}<p class="local-note">Pi {desktop.version}</p>{/if}
     </nav>
     <div class="settings-content">
       <div class="section-heading">
@@ -582,18 +607,12 @@
     justify-content: space-between;
     align-items: center;
     gap: 20px;
-    padding: 34px 40px 26px;
+    padding: 20px var(--page-gutter);
     border-bottom: 1px solid var(--border);
-  }
-  .eyebrow {
-    color: var(--accent);
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    margin: 0 0 8px;
   }
   h1 {
     margin: 0;
-    font-size: 28px;
+    font-size: var(--page-title-size);
     font-weight: 600;
     letter-spacing: 0;
   }
@@ -631,7 +650,7 @@
     text-align: left;
     border: 0;
     margin-bottom: 5px;
-    min-height: 42px;
+    min-height: 38px;
   }
   nav button.active {
     color: var(--accent);
@@ -639,25 +658,12 @@
     font-weight: 600;
   }
   .local-note {
-    margin: 40px 12px 0;
+    margin: 24px 10px 0;
+    overflow-wrap: anywhere;
     color: var(--settings-muted);
   }
-  .local-note strong {
-    display: block;
-    font-size: 12px;
-    margin-top: 10px;
-    font-weight: 500;
-  }
-  .local-note p,
-  .local-note span {
-    font-size: 12px;
-  }
-  .local-note span {
-    display: block;
-    margin-top: 14px;
-  }
   .settings-content {
-    padding: 30px 32px 40px;
+    padding: 24px var(--page-gutter) 40px;
     width: 100%;
     max-width: 820px;
     min-width: 0;
@@ -684,8 +690,8 @@
   .settings-card {
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
-    padding: 24px;
-    margin-bottom: 18px;
+    padding: 20px;
+    margin-bottom: 16px;
   }
   .theme-options {
     display: grid;
@@ -999,17 +1005,21 @@
   }
   @media (max-width: 1100px) {
     .settings-layout {
-      grid-template-columns: 145px minmax(0, 1fr);
+      grid-template-columns: 168px minmax(0, 1fr);
     }
     nav {
       padding-left: 12px;
       padding-right: 12px;
     }
+    nav button {
+      padding-inline: 8px;
+      gap: 7px;
+    }
     .settings-content {
       padding: 26px 24px;
     }
     .page-header {
-      padding: 28px 24px 24px;
+      padding: 18px 24px;
     }
     .settings-card {
       padding: 18px;
@@ -1017,14 +1027,7 @@
   }
   @media (max-width: 600px) {
     .page-header {
-      padding: 24px 18px;
-      align-items: flex-start;
-    }
-    .page-header > div > p:last-child {
-      max-width: 180px;
-    }
-    h1 {
-      font-size: 24px;
+      padding: 14px 18px;
     }
     .settings-layout {
       display: flex;
@@ -1032,12 +1035,15 @@
     }
     nav {
       display: flex;
+      flex-wrap: wrap;
       gap: 4px;
       padding: 12px;
       border-right: 0;
       border-bottom: 1px solid var(--border);
     }
     nav button {
+      flex: 1 0 auto;
+      width: auto;
       justify-content: center;
       padding: 8px 6px;
       margin: 0;
